@@ -249,7 +249,7 @@
     const hw = Math.min(W, H) * 0.95;                       // 手的寬度：約螢幕寬的九成五
     const hh = hw * ready.naturalHeight / ready.naturalWidth;
     const m = hw * 0.02;
-    const shiftX = hw * 0.10;                                 // 手往右移：約手寬的一成
+    const shiftX = hw * 0.20;                                 // 手往右移：約手寬的兩成
     const restX = W - hw - m + shiftX, restY = H - hh - m;   // 預備位置：右下角，往右移
     let x = restX, y = restY, mix = 0;
     if (swatStart >= 0) {

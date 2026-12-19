@@ -150,6 +150,7 @@
   function shoot() {
     if (!running) return;
     shots++;
+    sfxShot();
     recoil = 1;
     const cx = W / 2, cy = H / 2;
     let hitIndex = -1, best = Infinity;
@@ -161,6 +162,7 @@
     if (hitIndex >= 0) {
       const p = toScreen(targets[hitIndex]);
       hits++;
+      sfxHit();
       score += 100;
       for (let k = 0; k < 18; k++) {
         sparks.push({ x: p.x, y: p.y, vx: (Math.random() - .5) * 14, vy: (Math.random() - .5) * 14, life: 1, hue: targets[hitIndex].hue });
@@ -269,16 +271,100 @@
     rafId = requestAnimationFrame(frame);
   }
 
+  // ===== 音效與背景音樂（程式合成，無授權問題）=====
+  let actx = null, musicGain = null, musicTimer = null, nextT = 0, stepN = 0;
+  const STEP = 0.2;                       // 八分音符 0.2 秒（約 150 BPM）
+  const BASS = [55, 55, 65.4, 55, 73.4, 55, 65.4, 49];
+  function ensureAudio() {
+    if (!actx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      actx = new AC();
+      musicGain = actx.createGain();
+      musicGain.gain.value = 0.5;
+      musicGain.connect(actx.destination);
+    }
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+  function kick(t0) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.setValueAtTime(150, t0);
+    o.frequency.exponentialRampToValueAtTime(40, t0 + 0.15);
+    g.gain.setValueAtTime(0.9, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
+    o.connect(g); g.connect(musicGain);
+    o.start(t0); o.stop(t0 + 0.25);
+  }
+  function hat(t0) {
+    const len = Math.floor(actx.sampleRate * 0.05);
+    const buf = actx.createBuffer(1, len, actx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = actx.createBufferSource(), hp = actx.createBiquadFilter(), g = actx.createGain();
+    hp.type = 'highpass'; hp.frequency.value = 7000;
+    g.gain.value = 0.25;
+    src.buffer = buf;
+    src.connect(hp); hp.connect(g); g.connect(musicGain);
+    src.start(t0);
+  }
+  function bass(t0, freq) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'square'; o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(0.08, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + STEP * 0.9);
+    o.connect(g); g.connect(musicGain);
+    o.start(t0); o.stop(t0 + STEP);
+  }
+  function musicTick() {
+    if (!actx) return;
+    while (nextT < actx.currentTime + 0.3) {
+      if (stepN % 4 === 0) kick(nextT);
+      if (stepN % 2 === 1) hat(nextT);
+      bass(nextT, BASS[stepN % 8]);
+      nextT += STEP; stepN++;
+    }
+  }
+  function startMusic() {
+    if (!ensureAudio()) return;
+    stopMusic();
+    nextT = actx.currentTime + 0.1; stepN = 0;
+    musicTimer = setInterval(musicTick, 100);
+  }
+  function stopMusic() {
+    if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+  }
+  function sfxShot() {
+    if (!ensureAudio()) return;
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'square'; o.frequency.setValueAtTime(900, t);
+    o.frequency.exponentialRampToValueAtTime(200, t + 0.08);
+    g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    o.connect(g); g.connect(actx.destination);
+    o.start(t); o.stop(t + 0.12);
+  }
+  function sfxHit() {
+    if (!ensureAudio()) return;
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(400, t);
+    o.frequency.exponentialRampToValueAtTime(1600, t + 0.15);
+    g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    o.connect(g); g.connect(actx.destination);
+    o.start(t); o.stop(t + 0.3);
+  }
+
   function startGame() {
     score = 0; hits = 0; shots = 0; timeLeft = DURATION;
     targets = []; sparks = []; lastSpawn = 0; lastTick = 0;
     running = true;
     menu.style.display = 'none';
     recal.style.display = 'block';
+    startMusic();
     updateHud();
   }
 
   function endGame() {
+    stopMusic();
     running = false;
     recal.style.display = 'none';
     const acc = shots ? Math.round(hits / shots * 100) : 0;
@@ -313,6 +399,7 @@
   recal.addEventListener('click', e => { e.stopPropagation(); recalibrate(); });
 
   $('start').addEventListener('click', async () => {
+    ensureAudio();
     await startCamera();
     await startGyro();
     startGame();

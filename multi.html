@@ -1,720 +1,365 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>蟲蟲危機</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>蟲蟲危機 多人對戰</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
-  html, body { margin:0; height:100%; background:#05070d; overflow:hidden; font-family:"Microsoft JhengHei","PingFang TC",sans-serif; color:#cfe9ff; user-select:none; -webkit-user-select:none; touch-action:none; }
-  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; }
-  #fx  { position:fixed; inset:0; width:100%; height:100%; z-index:1; }
-  #hud { position:fixed; top:0; left:0; right:0; padding:12px 16px; display:flex; justify-content:space-between; align-items:flex-start; z-index:2; pointer-events:none; text-shadow:0 0 8px #00e5ff; }
-  .stat { font-size:14px; line-height:1.5; background:rgba(0,20,40,.45); padding:6px 10px; border:1px solid #00e5ff55; border-radius:8px; }
-  .stat b { font-size:22px; color:#00f0ff; }
-  #tools { position:fixed; bottom:18px; left:14px; z-index:2; display:flex; gap:8px; }
-  .tool { font-size:13px; padding:7px 12px; border-radius:16px; border:1px solid #00f0ff; background:rgba(0,20,40,.55); color:#e9fbff; pointer-events:auto; }
-  #menu { position:fixed; inset:0; z-index:3; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(3,6,14,.8); gap:14px; text-align:center; padding:20px; }
-  #menu h1 { margin:0; font-size:34px; color:#00f0ff; text-shadow:0 0 16px #00e5ff, 0 0 4px #fff; letter-spacing:3px; }
-  #menu p  { margin:0; font-size:15px; opacity:.92; line-height:1.7; max-width:340px; }
-  button.big { font-size:18px; padding:12px 34px; border-radius:30px; border:2px solid #00f0ff; background:rgba(0,240,255,.12); color:#e9fbff; box-shadow:0 0 14px #00e5ff77; cursor:pointer; font-family:inherit; }
-  button.big:active { transform:scale(.97); }
-  #note { font-size:12px; opacity:.65; margin-top:6px; max-width:340px; line-height:1.6; }
-  #flash { position:fixed; inset:0; background:#00f0ff; opacity:0; pointer-events:none; z-index:2; transition:opacity .12s; }
-  #mpjoin { margin-top:10px; display:flex; gap:8px; justify-content:center; align-items:center; }
-  #roomCode { width:110px; font-size:18px; padding:8px; border-radius:10px; border:1px solid #00e5ff; background:#001428; color:#e9fbff; text-align:center; }
-  #mpLobby { margin-top:12px; font-size:15px; line-height:1.6; }
-  #mpLobby b { font-size:26px; color:#00f0ff; letter-spacing:4px; }
-  #mpboard { margin-top:6px; font-size:13px; }
+  html,body { margin:0; height:100%; background:#000; overflow:hidden; font-family:"Microsoft JhengHei","PingFang TC",sans-serif; color:#e9fbff; user-select:none; -webkit-user-select:none; touch-action:none; }
+  #cam  { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; }
+  #idbar{ position:fixed; top:0; left:0; right:0; z-index:1; opacity:.92; }
+  #fx   { position:fixed; inset:0; width:100%; height:100%; z-index:2; }
+  #flash{ position:fixed; inset:0; background:#ff1a1a; opacity:0; pointer-events:none; z-index:3; transition:opacity .15s; }
+  #hud  { position:fixed; top:0; left:0; right:0; padding:12px; display:flex; justify-content:space-between; align-items:flex-start; z-index:4; pointer-events:none; }
+  .box  { background:rgba(0,20,40,.6); border:1px solid #00e5ff88; border-radius:8px; padding:6px 10px; font-size:14px; line-height:1.6; }
+  .box b { font-size:22px; color:#00f0ff; }
+  #menu { position:fixed; inset:0; z-index:5; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:rgba(0,8,18,.88); padding:20px; text-align:center; }
+  #menu h1 { margin:0; color:#00f0ff; text-shadow:0 0 12px #00e5ff; }
+  .big  { font-size:18px; padding:12px 24px; border-radius:24px; border:1px solid #00e5ff; background:#002030; color:#e9fbff; min-width:200px; }
+  input { width:110px; font-size:18px; padding:8px; border-radius:10px; border:1px solid #00e5ff; background:#001428; color:#e9fbff; text-align:center; }
+  #lobby, #result { font-size:15px; line-height:1.7; }
+  #lobby b { font-size:26px; color:#00f0ff; letter-spacing:4px; }
 </style>
 </head>
 <body>
-
 <video id="cam" autoplay playsinline muted></video>
+<div id="idbar"></div>
 <canvas id="fx"></canvas>
 <div id="flash"></div>
-
 <div id="hud">
-  <div class="stat">分數 <b id="score">0</b><br>命中 <b id="hits">0</b> / 射擊 <b id="shots">0</b></div>
-  <div class="stat">時間 <b id="time">60</b> 秒<br>命中率 <b id="acc">--</b><div id="mpboard"></div></div>
+  <div class="box">我的血量 <b id="myhp">10</b> / 10<br><span id="status"></span></div>
+  <div class="box" id="aimbox" style="visibility:hidden">—</div>
 </div>
-<div id="tools"><button class="tool" id="snap">📷 拍照</button><button class="tool" id="rec">🎬 錄影</button></div>
-
 <div id="menu">
-  <h1>蟲蟲危機</h1>
-  <p>按住螢幕拖曳可以轉動視角，或直接轉動手機瞄準。準心套住發光目標後，點擊螢幕射擊。</p>
-  <button class="big" id="start">單人練習</button>
-  <button class="big" id="mpHost">建立多人房間</button>
-  <div id="mpjoin"><input id="roomCode" maxlength="4" inputmode="numeric" placeholder="房間代碼"><button class="big" id="mpJoinBtn">加入房間</button></div>
-  <div id="mpLobby"></div>
-  <div id="note">需要開啟鏡頭與陀螺儀權限。若無法開啟鏡頭，會以深色背景練習。若要使用鏡頭，請用 https 網址開啟。</div>
+  <h1>蟲蟲危機 多人對戰</h1>
+  <div id="hostArea"><button class="big" id="mpHost">建立房間</button></div>
+  <div id="joinArea"><input id="roomCode" maxlength="4" inputmode="numeric" placeholder="房間代碼"> <button class="big" id="mpJoin">加入房間</button></div>
+  <div id="lobby"></div>
+  <div id="result"></div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 (function () {
   const cam = document.getElementById('cam');
   const fx = document.getElementById('fx');
   const ctx = fx.getContext('2d');
   const menu = document.getElementById('menu');
+  const idbar = document.getElementById('idbar');
   const flash = document.getElementById('flash');
   const $ = id => document.getElementById(id);
 
-  const DURATION = 60;        // 秒
-  const MAX_TARGETS = 3;
-  // 寫實昆蟲圖（assets 資料夾，透明背景 PNG）與偏好出現的區域
-  const BUG_ZONE = { cockroach: 'bottom', ant: 'bottom', mosquito: 'top', fly: 'middle', spider: 'middle' };
-  const BUG_SCALE = { cockroach: 1.0, ant: 0.4, mosquito: 0.65, fly: 0.45, spider: 1.2 };   // 依真實體型比例
-  const BUG_IMGS = ['cockroach', 'ant', 'mosquito', 'fly', 'spider'].map(n => {
-    const im = new Image(); im.src = 'assets/' + n + '.png'; im.zone = BUG_ZONE[n]; im.scale = BUG_SCALE[n]; return im;
-  });
-  const TARGET_R = 46;        // 目標半徑（CSS px）
-  const AIM_R = 52;           // 準心判定半徑（CSS px）
-  const SPAWN_MS = 1200;
-  const FOV_H = 100;
-  const YAW_GAIN = 2;         // 左右靈敏度倍率           // 水平視角（度），用來換算角度與螢幕像素
-  const SPREAD_YAW = 55;      // 目標出現的左右範圍（度）
-  const SPREAD_PITCH = 30;    // 目標出現的上下範圍（度）
+  const MAX_HP = 10;          // 每人血量，被打中 10 次淘汰
+  const FIRE_GAP = 350;       // 射擊間隔（毫秒）
+  // 每台手機畫面的識別色（房主 = 綠色，之後依加入順序）
+  const PAL = [[0, 255, 102], [30, 107, 255], [255, 230, 0], [255, 43, 214], [0, 229, 255], [255, 138, 0]];
+  const PAL_NAME = ['綠', '藍', '黃', '粉紅', '青', '橘'];
+  const colorCss = ci => 'rgb(' + PAL[ci].join(',') + ')';
 
-  let W = 0, H = 0, dpr = 1, ppd = 1;   // ppd = 每度對應的裝置像素
-  let running = false;
-  let score = 0, hits = 0, shots = 0, timeLeft = DURATION;
-  let targets = [], lastSpawn = 0, lastTick = 0, rafId = 0;
-  let nextTid = 1;
-  let recoil = 0, sparks = [];
+  let W = 0, H = 0, dpr = 1;
+  let peer = null, mp = null;          // mp: { role:'host'|'client', conns:[], hostConn, code }
+  let myKey = null, myCi = 0, prevHp = MAX_HP;
+  let status = 'lobby', winner = null;
+  let players = [];                    // { key, slot, ci, hp, alive }
+  let recoil = 0, lastFire = 0, lastDetect = 0, aimCi = -1;
 
-  // 瞄準角度：陀螺儀角度 + 拖曳偏移（都是相對於開始時的方向）
-  let gyro = { yaw: 0, pitch: 0 };
-  let base = null;            // 校正用的起始陀螺儀讀值
-  let drag = { yaw: 0, pitch: 0 };
-  let hasGyro = false;
-
-  // ===== 多人對戰（PeerJS）：房主負責生成生物與判定先打到的人 =====
-  let mp = null;   // null = 單人；房主 { role:'host', ... }；玩家 { role:'client', ... }
-
-  function wrap(a) { return ((a + 540) % 360) - 180; }
-  function aimYaw()   { return gyro.yaw + drag.yaw; }
-  function aimPitch() { return gyro.pitch + drag.pitch; }
-
+  // ===== 畫面大小 =====
   function resize() {
-    dpr = window.devicePixelRatio || 1;
-    W = fx.width = Math.round(window.innerWidth * dpr);
-    H = fx.height = Math.round(window.innerHeight * dpr);
-    fx.style.width = window.innerWidth + 'px';
-    fx.style.height = window.innerHeight + 'px';
-    ppd = W / FOV_H;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    fx.width = W * dpr; fx.height = H * dpr;
+    fx.style.width = W + 'px'; fx.style.height = H + 'px';
+    idbar.style.height = Math.round(H * 0.3) + 'px';
   }
-  window.addEventListener('resize', resize);
+  addEventListener('resize', resize);
   resize();
 
-  // 鏡頭（失敗則用深色背景）
+  // ===== 鏡頭 =====
   async function startCamera() {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' }, audio: false
-      });
-      cam.srcObject = stream;
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      cam.srcObject = s;
+      await cam.play();
     } catch (e) {
-      cam.style.display = 'none';
+      setLobby('無法開啟鏡頭，多人對戰需要鏡頭權限，請用 https 網址開啟並允許');
+      throw e;
     }
   }
 
-  // 陀螺儀（iOS 需要使用者同意，必須在點擊事件中呼叫）
-  async function startGyro() {
-    try {
-      if (typeof DeviceOrientationEvent !== 'undefined' &&
-          typeof DeviceOrientationEvent.requestPermission === 'function') {
-        const res = await DeviceOrientationEvent.requestPermission();
-        if (res !== 'granted') return;
+  // ===== 偵測鏡頭中央看到哪一種識別色 =====
+  const dc = document.createElement('canvas');
+  dc.width = 64; dc.height = 48;
+  const dctx = dc.getContext('2d', { willReadFrequently: true });
+  function detectColor() {
+    if (!cam.videoWidth) return -1;
+    dctx.drawImage(cam, 0, 0, 64, 48);
+    const d = dctx.getImageData(16, 8, 32, 32).data;   // 中央 32×32 區域
+    const cnt = new Array(PAL.length).fill(0);
+    for (let i = 0; i < d.length; i += 4) {
+      let best = -1, bd = Infinity;
+      for (let k = 0; k < PAL.length; k++) {
+        const dr = d[i] - PAL[k][0], dg = d[i + 1] - PAL[k][1], db = d[i + 2] - PAL[k][2];
+        const dd = dr * dr + dg * dg + db * db;
+        if (dd < bd) { bd = dd; best = k; }
       }
-      window.addEventListener('deviceorientation', onOrient);
-    } catch (e) { /* 沒有陀螺儀就只能拖曳 */ }
-  }
-
-  function onOrient(e) {
-    if (e.alpha == null || e.beta == null) return;
-    if (!base) base = { a: e.alpha, b: e.beta };
-    hasGyro = true;
-    // 方向依一般手機陀螺儀的定義：向右轉時瞄準往右
-    gyro.yaw = -wrap(e.alpha - base.a);
-    gyro.pitch = (e.beta - base.b);
-  }
-
-  // 目標用「世界角度」存放，所以會固定在空間中
-  // 目標生成位置：約九成依生物偏好區域出現（蟑螂、螞蟻偏下；蚊子偏上；蒼蠅、蜘蛛偏中間），其餘隨機
-  const SPAWN_MIN_YAW = 20, SPAWN_MIN_PITCH = 12;   // 偏移的最小值（度）
-  const CENTER_CHANCE = 0.1;                        // 其餘隨機時，中間附近出現的機率
-  const ZONE_CHANCE = 0.9;                          // 依偏好區域出現的機率
-  function spawnTarget(now) {
-    if (targets.length >= MAX_TARGETS) return;
-    const img = BUG_IMGS[Math.floor(Math.random() * BUG_IMGS.length)];
-    const sy = Math.random() < .5 ? -1 : 1, sp = Math.random() < .5 ? -1 : 1;
-    const upDown = (min, max) => min + Math.random() * (max - min);
-    // 產生一個候選位置（依生物偏好區域）
-    const gen = () => {
-      const sideYaw = sy * (SPAWN_MIN_YAW + Math.random() * (SPREAD_YAW - SPAWN_MIN_YAW));
-      let dy, dp;
-      if (Math.random() < ZONE_CHANCE && img.zone === 'bottom') {
-        dy = sideYaw; dp = -upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
-      } else if (Math.random() < ZONE_CHANCE && img.zone === 'top') {
-        dy = sideYaw; dp = upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
-      } else if (Math.random() < ZONE_CHANCE && img.zone === 'middle') {
-        dy = sideYaw; dp = sp * upDown(4, 10);
-      } else if (Math.random() < CENTER_CHANCE) {
-        dy = sy * (8 + Math.random() * 6); dp = sp * (4 + Math.random() * 4);
-      } else {
-        dy = sideYaw; dp = sp * upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
-      }
-      return { yaw: aimYaw() + dy, pitch: aimPitch() + dp };
-    };
-    // 多取幾個候選，選離現有生物最遠的那一個，避免聚在一起
-    let best = null, bestD = -1;
-    for (let i = 0; i < 10; i++) {
-      const c = gen();
-      let dmin = Infinity;
-      targets.forEach(o => {
-        dmin = Math.min(dmin, Math.hypot(wrap(o.yaw - c.yaw), o.pitch - c.pitch));
-      });
-      if (dmin > bestD) { bestD = dmin; best = c; }
+      if (bd < 90 * 90) cnt[best]++;
     }
-    const tgt = {
-      id: nextTid++,
-      yaw: best.yaw,
-      pitch: best.pitch,
-      born: now,
-      life: 3500 + Math.random() * 1500,
-      hue: [190, 280, 140][Math.floor(Math.random() * 3)],
-      bug: img
-    };
-    targets.push(tgt);
-    return tgt;
+    let bk = -1, bc = 0;
+    for (let k = 0; k < cnt.length; k++) if (cnt[k] > bc) { bc = cnt[k]; bk = k; }
+    return bc >= 1024 * 0.04 ? bk : -1;   // 至少 4% 的像素是同一種識別色才算
   }
 
-  // 世界角度 → 螢幕座標
-  function toScreen(t) {
-    const dy = wrap(t.yaw - aimYaw()) * YAW_GAIN;
-    const dp = t.pitch - aimPitch();
-    return { x: W / 2 + dy * ppd, y: H / 2 - dp * ppd };
-  }
-
-  // 右下角拿拖鞋的手：預備姿勢與揮到底的姿勢（assets 資料夾，透明背景 PNG）
-  const HAND_READY = new Image(); HAND_READY.src = 'assets/hand_slipper.png';
-  const HAND_STRIKE = new Image(); HAND_STRIKE.src = 'assets/hand_slipper_strike.png';
-  let swatStart = -1;   // 發射時間（performance.now），-1 表示沒有在揮擊
-
-  function shoot() {
-    if (!running) return;
-    shots++;
-    sfxShot();
-    recoil = 1;
-    swatStart = performance.now();
-    const cx = W / 2, cy = H / 2;
-    let hitIndex = -1, best = Infinity;
-    targets.forEach((t, i) => {
-      const p = toScreen(t);
-      const d = Math.hypot(p.x - cx, p.y - cy);
-      if (d < (TARGET_R + AIM_R) * dpr && d < best) { best = d; hitIndex = i; }
-    });
-    if (mp) {
-      if (hitIndex >= 0) mpClaim(targets[hitIndex].id);
-      updateHud();
-      return;
-    }
-    if (hitIndex >= 0) {
-      const p = toScreen(targets[hitIndex]);
-      hits++;
-      sfxHit();
-      score += 100;
-      for (let k = 0; k < 18; k++) {
-        sparks.push({ x: p.x, y: p.y, vx: (Math.random() - .5) * 14, vy: (Math.random() - .5) * 14, life: 1, hue: targets[hitIndex].hue });
-      }
-      targets.splice(hitIndex, 1);
-      flash.style.opacity = .18;
-      setTimeout(() => flash.style.opacity = 0, 90);
-    } else {
-      score = Math.max(0, score - 10);
-    }
-    updateHud();
-  }
-
-  function updateHud() {
-    if (mp) {
-      const mine = mp.scores[mp.key] || 0;
-      $('score').textContent = mine;
-      $('mpboard').innerHTML = Object.keys(mp.scores).map(k =>
-        (k === mp.key ? '<b>' : '') + (mp.names[k] || '玩家') + ' ' + mp.scores[k] + (k === mp.key ? '</b>' : '')
-      ).join('<br>');
-    } else {
-      $('score').textContent = score;
-    }
-    $('hits').textContent = hits;
-    $('shots').textContent = shots;
-    $('acc').textContent = shots ? Math.round(hits / shots * 100) + '%' : '--';
-    $('time').textContent = Math.max(0, Math.ceil(timeLeft));
-  }
-
-  function drawBug(t, p) {
-    const im = t.bug;
-    if (!im.complete || !im.naturalWidth) return;
-    const w = TARGET_R * dpr * 2.4 * (im.scale || 1);
-    const h = w * im.naturalHeight / im.naturalWidth;
-    ctx.drawImage(im, p.x - w / 2, p.y - h / 2, w, h);
-  }
-
-  // 手的位置與揮擊：手放大、整隻手都在畫面內；揮擊用緩和的曲線，拿拖鞋的姿勢平滑切換
-  function easeInOut(t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
-  const HAND_ROT = 0.08;   // 手的旋轉角度（弧度，約 4.6 度，正值為順時針）
-  function drawHand(now, cx, cy) {
-    const ready = HAND_READY, strike = HAND_STRIKE;
-    if (!ready.complete || !ready.naturalWidth) return;
-    const hw = Math.min(W, H) * 0.95;                       // 手的寬度：約螢幕寬的九成五
-    const hh = hw * ready.naturalHeight / ready.naturalWidth;
-    const m = hw * 0.02;
-    const shiftX = hw * 0.30;                                 // 手往右移：約手寬的三成
-    const restX = W - hw - m + shiftX, restY = H - hh - m;   // 預備位置：右下角，往右移
-    let x = restX, y = restY, mix = 0;
-    if (swatStart >= 0) {
-      const p = (now - swatStart) / 340;
-      if (p >= 1) { swatStart = -1; }
-      else {
-        const k = easeInOut(p < .5 ? p * 2 : (1 - p) * 2);   // 0 → 1 → 0：伸出去再收回
-        const aimX = W / 2 + hw * 0.15, aimY = 0;   // 拍打位置：畫面最上方，比原本再往右約手寬的一半
-        x = restX + (aimX - restX) * k;
-        y = restY + (aimY - restY) * k;
-        mix = (p > .35 && p < .65) ? 1 : 0;                      // 揮擊的瞬間直接換圖，不疊圖
-      }
-    }
-    x = Math.min(Math.max(x, 0), W - hw + shiftX);
-    y = Math.min(Math.max(y, 0), H - hh);
-    ctx.save();
-    ctx.translate(x + hw / 2, y + hh / 2);                 // 以手的中心點旋轉
-    ctx.rotate(HAND_ROT);
-    ctx.globalAlpha = 1 - mix;
-    ctx.drawImage(ready, -hw / 2, -hh / 2, hw, hh);
-    if (mix > 0 && strike.complete && strike.naturalWidth) {
-      ctx.globalAlpha = mix;
-      ctx.drawImage(strike, -hw / 2, -hh / 2, hw, hh);
-    }
-    ctx.restore();
-  }
-
-  function frame(now) {
-    if (!lastTick) lastTick = now;
-    const dt = now - lastTick;
-    lastTick = now;
-
-    if (running) {
-      timeLeft -= dt / 1000;
-      if (!mp || mp.role === 'host') {
-        if (now - lastSpawn > SPAWN_MS) {
-          const tg = spawnTarget(now); lastSpawn = now;
-          if (tg && mp) mpSend({ t: 'spawn', id: tg.id, yaw: tg.yaw, pitch: tg.pitch, bi: BUG_IMGS.indexOf(tg.bug), life: tg.life, hue: tg.hue });
-        }
-      }
-      targets = targets.filter(t => now - t.born < t.life);
-      if (timeLeft <= 0) { endGame(); }
-      updateHud();
-    }
-
-    ctx.clearRect(0, 0, W, H);
-    if (!cam.srcObject || cam.style.display === 'none') {
-      ctx.fillStyle = '#05070d'; ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = '#00e5ff14'; ctx.lineWidth = 1;
-      const step = 40 * dpr;
-      // 格線跟著視角移動，讓轉動手機時有空間感
-      const offX = ((-aimYaw() * ppd) % step + step) % step;
-      const offY = ((aimPitch() * ppd) % step + step) % step;
-      for (let x = offX; x < W; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-      for (let y = offY; y < H; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-    }
-
-    const cx = W / 2, cy = H / 2;
-    let aimed = false;
-    targets.forEach(t => {
-      const p = toScreen(t);
-      if (p.x < -200 || p.x > W + 200 || p.y < -200 || p.y > H + 200) return;
-      drawBug(t, p);
-      if (Math.hypot(p.x - cx, p.y - cy) < (TARGET_R + AIM_R) * dpr) aimed = true;
-    });
-    drawHand(now, cx, cy);
-
-    sparks.forEach(s => { s.x += s.vx; s.y += s.vy; s.vx *= .92; s.vy *= .92; s.life -= .03; });
-    sparks = sparks.filter(s => s.life > 0);
-    sparks.forEach(s => {
-      ctx.fillStyle = `hsla(${s.hue},100%,70%,${s.life})`;
-      ctx.beginPath(); ctx.arc(s.x, s.y, 3 * dpr, 0, Math.PI * 2); ctx.fill();
-    });
-
-    recoil *= .85;
-    rafId = requestAnimationFrame(frame);
-  }
-
-  // ===== 音效與背景音樂（程式合成，無授權問題）=====
-  let actx = null, musicGain = null, musicTimer = null, nextT = 0, stepN = 0;
-  const STEP = 0.2;                       // 八分音符 0.2 秒（約 150 BPM）
-  const BASS = [55, 55, 65.4, 55, 73.4, 55, 65.4, 49];
-  let outBus = null, recDest = null;   // 聲音總線：喇叭 + 錄影用的聲音軌道
+  // ===== 音效（程式合成的槍聲）=====
+  let actx = null;
   function ensureAudio() {
-    if (!actx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      actx = new AC();
-      outBus = actx.createGain();
-      outBus.connect(actx.destination);
-      recDest = actx.createMediaStreamDestination();
-      outBus.connect(recDest);
-      musicGain = actx.createGain();
-      musicGain.gain.value = 0.75;
-      musicGain.connect(outBus);
-    }
-    if (actx.state === 'suspended') actx.resume();
-    return actx;
-  }
-  function kick(t0) {
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.frequency.setValueAtTime(150, t0);
-    o.frequency.exponentialRampToValueAtTime(40, t0 + 0.15);
-    g.gain.setValueAtTime(0.9, t0);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
-    o.connect(g); g.connect(musicGain);
-    o.start(t0); o.stop(t0 + 0.25);
-  }
-  function hat(t0) {
-    const len = Math.floor(actx.sampleRate * 0.05);
-    const buf = actx.createBuffer(1, len, actx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const src = actx.createBufferSource(), hp = actx.createBiquadFilter(), g = actx.createGain();
-    hp.type = 'highpass'; hp.frequency.value = 7000;
-    g.gain.value = 0.25;
-    src.buffer = buf;
-    src.connect(hp); hp.connect(g); g.connect(musicGain);
-    src.start(t0);
-  }
-  function bass(t0, freq) {
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = 'square'; o.frequency.setValueAtTime(freq, t0);
-    g.gain.setValueAtTime(0.08, t0);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + STEP * 0.9);
-    o.connect(g); g.connect(musicGain);
-    o.start(t0); o.stop(t0 + STEP);
-  }
-  function musicTick() {
-    if (!actx) return;
-    while (nextT < actx.currentTime + 0.3) {
-      if (stepN % 4 === 0) kick(nextT);
-      if (stepN % 2 === 1) hat(nextT);
-      bass(nextT, BASS[stepN % 8]);
-      nextT += STEP; stepN++;
-    }
-  }
-  function startMusic() {
-    if (!ensureAudio()) return;
-    stopMusic();
-    nextT = actx.currentTime + 0.1; stepN = 0;
-    musicTimer = setInterval(musicTick, 100);
-  }
-  function stopMusic() {
-    if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+    if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+    if (actx && actx.state === 'suspended') actx.resume();
   }
   function sfxShot() {
-    if (!ensureAudio()) return;
-    const t = actx.currentTime;
-    // 爆裂的槍響（短促高頻噪音）
-    const len = Math.floor(actx.sampleRate * 0.18);
-    const buf = actx.createBuffer(1, len, actx.sampleRate);
+    if (!actx) return;
+    const n = Math.floor(actx.sampleRate * 0.3);
+    const buf = actx.createBuffer(1, n, actx.sampleRate);
     const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
-    const ns = actx.createBufferSource(); ns.buffer = buf;
-    const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1100;
-    const ng = actx.createGain(); ng.gain.value = 1.0;
-    ns.connect(hp); hp.connect(ng); ng.connect(outBus);
-    // 回聲（靶場的迴響）
-    const dl = actx.createDelay(); dl.delayTime.value = 0.12;
-    const fb = actx.createGain(); fb.gain.value = 0.3;
-    const ec = actx.createGain(); ec.gain.value = 0.35;
-    ng.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(ec); ec.connect(outBus);
-    // 尖銳的爆裂點
-    const ck = actx.createOscillator(), ckg = actx.createGain();
-    ck.type = 'square'; ck.frequency.setValueAtTime(2600, t);
-    ckg.gain.setValueAtTime(0.5, t); ckg.gain.exponentialRampToValueAtTime(0.001, t + 0.02);
-    ck.connect(ckg); ckg.connect(outBus); ck.start(t); ck.stop(t + 0.03);
-    ns.start(t);
-    // 低頻重擊（槍身的震動感）
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = 'sine'; o.frequency.setValueAtTime(180, t);
-    o.frequency.exponentialRampToValueAtTime(45, t + 0.3);
-    g.gain.setValueAtTime(1.0, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-    o.connect(g); g.connect(outBus);
-    o.start(t); o.stop(t + 0.4);
-  }
-  function sfxHit() {
-    if (!ensureAudio()) return;
-    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
-    o.type = 'triangle'; o.frequency.setValueAtTime(400, t);
-    o.frequency.exponentialRampToValueAtTime(1600, t + 0.15);
-    g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
-    o.connect(g); g.connect(outBus);
-    o.start(t); o.stop(t + 0.3);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 4);
+    const src = actx.createBufferSource();
+    src.buffer = buf; src.connect(actx.destination); src.start();
   }
 
-  function startGame() {
-    score = 0; hits = 0; shots = 0; timeLeft = DURATION;
-    targets = []; sparks = []; lastSpawn = 0; lastTick = 0;
-    // 每回合從目前的方向當作中心，多台手機面向同一方向開始時，目標位置才會一致
-    base = null; gyro = { yaw: 0, pitch: 0 }; drag = { yaw: 0, pitch: 0 };
-    running = true;
-    menu.style.display = 'none';
-    startMusic();
-    updateHud();
+  function hitFx() {
+    flash.style.opacity = .55;
+    setTimeout(() => flash.style.opacity = 0, 220);
   }
 
-  // 拍照與錄影：把鏡頭畫面與遊戲畫面合成到同一張畫布，只存在手機本機
-  const comp = document.createElement('canvas');
-  const compCtx = comp.getContext('2d');
-  function compose() {
-    if (comp.width !== W) comp.width = W;
-    if (comp.height !== H) comp.height = H;
-    compCtx.fillStyle = '#05070d'; compCtx.fillRect(0, 0, W, H);
-    if (cam.srcObject && cam.videoWidth && cam.style.display !== 'none') {
-      const sc = Math.max(W / cam.videoWidth, H / cam.videoHeight);
-      const dw = cam.videoWidth * sc, dh = cam.videoHeight * sc;
-      compCtx.drawImage(cam, (W - dw) / 2, (H - dh) / 2, dw, dh);
-    }
-    compCtx.drawImage(fx, 0, 0, W, H);
-    return comp;
-  }
-  function saveBlob(blob, name) {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = name;
-    document.body.appendChild(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-  }
-  function takePhoto() {
-    compose().toBlob(b => { if (b) saveBlob(b, '蟲蟲危機_' + Date.now() + '.png'); }, 'image/png');
-    const fl = document.getElementById('flash');
-    fl.style.opacity = .8; setTimeout(() => { fl.style.opacity = 0; }, 120);
-  }
-  let recorder = null, recTimer = null, compTimer = null, recChunks = [];
-  let micStream = null, micNode = null;
-  async function toggleRecord() {
-    if (recorder) { stopRecord(); return; }
-    if (!window.MediaRecorder) { alert('這個瀏覽器不支援錄影'); return; }
-    const type = MediaRecorder.isTypeSupported('video/webm') ? 'video/webm' : '';
-    ensureAudio();
-    // 麥克風：錄進外面的聲音（包含你的聲音）。不接到喇叭，避免回音。
-    if (!micStream && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      try {
-        micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        micNode = actx.createMediaStreamSource(micStream);
-        micNode.connect(recDest);
-      } catch (e) { micStream = null; micNode = null; }
-    }
-    const vs = comp.captureStream(30);
-    if (recDest) recDest.stream.getAudioTracks().forEach(t => vs.addTrack(t));
-    recorder = new MediaRecorder(vs, type ? { mimeType: type } : undefined);
-    recChunks = [];
-    recorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
-    recorder.onstop = () => saveBlob(new Blob(recChunks, { type: 'video/webm' }), '蟲蟲危機_' + Date.now() + '.webm');
-    compose();
-    compTimer = setInterval(compose, 1000 / 30);
-    recorder.start(500);
-    recTimer = setTimeout(stopRecord, 60000);
-    $('rec').textContent = '⏹ 停止';
-  }
-  function stopRecord() {
-    if (!recorder) return;
-    clearTimeout(recTimer); clearInterval(compTimer);
-    recorder.stop(); recorder = null;
-    if (micNode) { try { micNode.disconnect(); } catch (e) {} micNode = null; }
-    if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
-    $('rec').textContent = '🎬 錄影';
-  }
-  $('snap').addEventListener('click', takePhoto);
-  $('rec').addEventListener('click', toggleRecord);
+  // ===== 網路：房主負責判定與同步 =====
+  function setLobby(html) { $('lobby').innerHTML = html; }
 
-  function endGame() {
-    if (!running) return;
-    stopMusic();
-    stopRecord();
-    running = false;
-    const acc = shots ? Math.round(hits / shots * 100) : 0;
-    if (mp) {
-      if (mp.role === 'host') mpSend({ t: 'end' });
-      const lines = Object.keys(mp.scores).map(k => (mp.names[k] || '玩家') + '　' + mp.scores[k] + ' 分').join('<br>');
-      menu.innerHTML =
-        '<h1>本回合結束</h1>' +
-        '<p>' + lines + '<br>我的命中 ' + hits + ' / 射擊 ' + shots + '<br>命中率 ' + acc + '%</p>' +
-        (mp.role === 'host' ? '<button class="big" id="mpAgain">再玩一次</button>' : '<p>等待房主開始下一回合</p>');
-    } else {
-      menu.innerHTML =
-        '<h1>本回合結束</h1>' +
-        '<p>分數 ' + score + '<br>命中 ' + hits + ' / 射擊 ' + shots + '<br>命中率 ' + acc + '%</p>' +
-        '<button class="big" id="again">再玩一次</button>';
-      $('again').addEventListener('click', startGame);
-    }
-    menu.style.display = 'flex';
-  }
-
-  // 拖曳與點擊：移動超過一點就當作拖曳，否則視為射擊
-  let press = null;
-  fx.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    press = { x: e.clientX, y: e.clientY, moved: false };
-  });
-  fx.addEventListener('pointermove', e => {
-    if (!press) return;
-    const dx = e.clientX - press.x, dy = e.clientY - press.y;
-    if (!press.moved && Math.hypot(dx, dy) < 8) return;
-    press.moved = true;
-    drag.yaw += -(e.clientX - press.x) / (ppd / dpr);
-    drag.pitch += (e.clientY - press.y) / (ppd / dpr);
-    press.x = e.clientX; press.y = e.clientY;
-  });
-  fx.addEventListener('pointerup', () => {
-    if (press && !press.moved) shoot();
-    press = null;
-  });
-
-
-  // ===== 多人對戰函式 =====
-  function mpSend(msg) {
-    if (!mp) return;
-    if (mp.role === 'host') mp.conns.forEach(c => c.send(msg));
-  }
-  function setLobby(html) { $('mpLobby').innerHTML = html; }
-  function lobbyCount() { return 1 + mp.conns.length; }
-  function broadcastLobby() {
-    const n = lobbyCount();
-    mpSend({ t: 'lobby', n });
-    setLobby('房間代碼：<b>' + mp.code + '</b><br>目前 ' + n + ' 人（含房主）<br><button class="big" id="mpStart">開始對戰</button>');
-  }
-
-  function mpHostCreate() {
+  function hostCreate() {
     const code = String(1000 + Math.floor(Math.random() * 9000));
-    const peer = new Peer('bugwar' + code);
-    mp = { role: 'host', peer, conns: [], code, key: 'host', scores: { host: 0 }, names: { host: '玩家1' }, slot: 1 };
-    peer.on('open', () => broadcastLobby());
-    peer.on('error', e => setLobby('連線失敗（' + e.type + '），請重新整理後再試'));
+    peer = new Peer('bugwar' + code);
+    mp = { role: 'host', conns: [], code };
+    myKey = 'host'; myCi = 0;
+    players = [{ key: 'host', slot: 1, ci: 0, hp: MAX_HP, alive: true }];
+    status = 'lobby'; winner = null;
+    $('hostArea').style.display = 'none';
+    peer.on('open', () => showHostLobby());
+    peer.on('error', e => setLobby('連線失敗（' + e.type + '），請重新整理再試'));
     peer.on('connection', conn => {
       const add = () => {
-        const slot = mp.conns.length + 2;
+        if (status !== 'lobby' || players.length >= PAL.length) {
+          conn.send({ t: 'full' });
+          setTimeout(() => conn.close(), 300);
+          return;
+        }
+        const slot = players.length + 1;
+        players.push({ key: conn.peer, slot, ci: slot - 1, hp: MAX_HP, alive: true });
         mp.conns.push(conn);
-        mp.scores[conn.peer] = 0;
-        mp.names[conn.peer] = '玩家' + slot;
-        conn.send({ t: 'welcome', slot });
+        conn.send({ t: 'welcome', key: conn.peer, slot, ci: slot - 1 });
         broadcastLobby();
       };
       if (conn.open) add(); else conn.on('open', add);
       conn.on('data', d => onHostMsg(conn.peer, d));
       conn.on('close', () => {
         mp.conns = mp.conns.filter(c => c !== conn);
-        delete mp.scores[conn.peer]; delete mp.names[conn.peer];
-        if (!running) broadcastLobby();
+        const p = players.find(x => x.key === conn.peer);
+        if (status === 'lobby') { players = players.filter(x => x.key !== conn.peer); broadcastLobby(); }
+        else if (p) { p.alive = false; checkWin(); broadcastState(); applyState(); }
       });
     });
   }
 
-  function mpJoin(code) {
-    const peer = new Peer();
-    mp = { role: 'client', peer, conns: [], hostConn: null, key: null, scores: {}, names: {}, slot: 0 };
-    peer.on('open', id => {
-      mp.key = id;
+  function showHostLobby() {
+    setLobby('房間代碼：<b>' + mp.code + '</b><br>目前 ' + players.length + ' 人（2 到 6 人）<br>' +
+      '<button class="big" id="mpStart">開始對戰</button>');
+  }
+  function broadcastLobby() {
+    mp.conns.forEach(c => c.send({ t: 'lobby', n: players.length }));
+    showHostLobby();
+  }
+
+  function join(code) {
+    peer = new Peer();
+    mp = { role: 'client', conns: [], hostConn: null, code };
+    $('hostArea').style.display = 'none';
+    peer.on('open', () => {
       const conn = peer.connect('bugwar' + code, { reliable: true });
       mp.hostConn = conn; mp.conns = [conn];
-      setLobby('已送出加入要求，連線中…');
-      conn.on('open', () => setLobby('已加入房間，等待房主開始…'));
+      setLobby('連線中…');
+      conn.on('open', () => setLobby('已送出加入要求，等待房主…'));
       conn.on('data', onClientMsg);
       conn.on('close', () => setLobby('與房主斷線，請重新整理後再加入'));
     });
     peer.on('error', e => setLobby('加入失敗（' + e.type + '），請確認房間代碼'));
   }
 
-  function mpStart() {
+  function hostStart() {
     if (!mp || mp.role !== 'host') return;
-    mp.scores = { host: 0 };
-    mp.conns.forEach(c => { mp.scores[c.peer] = 0; });
-    mpSend({ t: 'start', scores: mp.scores, names: mp.names });
-    startGame();
-    setLobby('');
+    if (players.length < 2) { setLobby('至少需要 2 人才能開始'); return; }
+    players.forEach(p => { p.hp = MAX_HP; p.alive = true; });
+    status = 'running'; winner = null;
+    broadcastState();
+    applyState();
   }
 
-  function mpClaim(id) {
-    if (mp.role === 'host') resolveClaim('host', id);
-    else if (mp.hostConn) mp.hostConn.send({ t: 'claim', id });
+  function broadcastState() {
+    mp.conns.forEach(c => c.send({ t: 'state', status, winner, players }));
   }
 
-  // 房主：先到先得，只有第一個送出的人會得分
-  function resolveClaim(by, id) {
-    if (!running || !targets.some(t => t.id === id)) return;
-    mp.scores[by] = (mp.scores[by] || 0) + 100;
-    mpSend({ t: 'hit', id, by, scores: mp.scores });
-    applyHit(id, by, mp.scores);
-  }
-
-  function applyHit(id, by, scores) {
-    const i = targets.findIndex(t => t.id === id);
-    if (i >= 0) {
-      const p = toScreen(targets[i]);
-      if (by === mp.key) {
-        hits++; sfxHit();
-        flash.style.opacity = .18;
-        setTimeout(() => flash.style.opacity = 0, 90);
-      }
-      for (let k = 0; k < 18; k++) {
-        sparks.push({ x: p.x, y: p.y, vx: (Math.random() - .5) * 14, vy: (Math.random() - .5) * 14, life: 1, hue: targets[i].hue });
-      }
-      targets.splice(i, 1);
+  function checkWin() {
+    const alive = players.filter(p => p.alive);
+    if (status === 'running' && alive.length <= 1) {
+      status = 'over';
+      winner = alive[0] ? alive[0].key : null;
     }
-    mp.scores = scores;
-    updateHud();
   }
 
   function onHostMsg(key, d) {
-    if (d && d.t === 'claim') resolveClaim(key, d.id);
+    if (d && d.t === 'claim') resolveClaim(key, d.target);
+  }
+
+  // 房主判定：射手與目標都還活著，目標扣 1 血
+  function resolveClaim(shooter, target) {
+    if (status !== 'running') return;
+    const s = players.find(p => p.key === shooter);
+    const t = players.find(p => p.key === target);
+    if (!s || !t || s === t || !s.alive || !t.alive) return;
+    t.hp--;
+    if (t.hp <= 0) t.alive = false;
+    checkWin();
+    broadcastState();
+    applyState();
   }
 
   function onClientMsg(d) {
-    if (!d || !mp) return;
-    if (d.t === 'welcome') { mp.slot = d.slot; setLobby('已加入房間（玩家' + d.slot + '），等待房主開始…'); }
-    else if (d.t === 'lobby') { setLobby('目前 ' + d.n + ' 人，等待房主開始…'); }
-    else if (d.t === 'start') {
-      mp.scores = d.scores; mp.names = d.names;
-      startGame();
-      setLobby('');
+    if (!d) return;
+    if (d.t === 'welcome') {
+      myKey = d.key; myCi = d.ci;
+      setLobby('已加入（玩家' + d.slot + '，' + PAL_NAME[d.ci] + '色），等待房主開始…');
+    } else if (d.t === 'lobby') {
+      setLobby('目前 ' + d.n + ' 人，等待房主開始…');
+    } else if (d.t === 'full') {
+      setLobby('房間已滿或已開始，無法加入');
+    } else if (d.t === 'state') {
+      status = d.status; winner = d.winner; players = d.players;
+      applyState();
     }
-    else if (d.t === 'spawn') {
-      targets.push({ id: d.id, yaw: d.yaw, pitch: d.pitch, born: performance.now(), life: d.life, hue: d.hue, bug: BUG_IMGS[d.bi] });
-    }
-    else if (d.t === 'hit') applyHit(d.id, d.by, d.scores);
-    else if (d.t === 'end') endGame();
   }
 
+  // 每次收到新狀態（或房主自己判定後）更新畫面
+  function applyState() {
+    const me = players.find(p => p.key === myKey);
+    if (me) {
+      if (me.hp < prevHp) hitFx();
+      prevHp = me.hp;
+      myCi = me.ci;
+      idbar.style.background = colorCss(me.ci);
+      $('myhp').textContent = me.hp;
+      $('status').textContent = status === 'running' ? (me.alive ? '對戰中' : '已淘汰，觀戰中') : '';
+    }
+    if (status === 'running') {
+      menu.style.display = 'none';
+    } else if (status === 'over') {
+      showResult();
+    }
+  }
+
+  function showResult() {
+    const name = p => '玩家' + p.slot + '（' + PAL_NAME[p.ci] + '色）';
+    const w = players.find(p => p.key === winner);
+    menu.style.display = 'flex';
+    $('hostArea').style.display = 'none';
+    $('joinArea').style.display = 'none';
+    $('result').innerHTML = '<h1>本回合結束</h1><p>' + (w ? name(w) + ' 獲勝！' : '平手') + '</p>' +
+      players.map(p => name(p) + '　剩 ' + p.hp + ' 血').join('<br>');
+    if (mp && mp.role === 'host') {
+      setLobby('<button class="big" id="mpStart">再玩一次</button>');
+    } else {
+      setLobby('等待房主開始下一回合');
+    }
+  }
+
+  // ===== 射擊 =====
+  function fire() {
+    if (status !== 'running' || !mp) return;
+    const me = players.find(p => p.key === myKey);
+    if (!me || !me.alive) return;
+    const now = performance.now();
+    if (now - lastFire < FIRE_GAP) return;
+    lastFire = now;
+    recoil = 1;
+    sfxShot();
+    const ci = detectColor();
+    const t = ci >= 0 ? players.find(p => p.ci === ci && p.key !== myKey && p.alive) : null;
+    if (t) {
+      if (mp.role === 'host') resolveClaim('host', t.key);
+      else if (mp.hostConn) mp.hostConn.send({ t: 'claim', target: t.key });
+    }
+  }
+
+  fx.addEventListener('pointerdown', () => { ensureAudio(); fire(); });
+
+  // ===== 畫面：準星、槍、瞄準到敵人時顯示血量 =====
+  function frame(now) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    // 每 100 毫秒偵測一次瞄準的對象
+    if (status === 'running' && now - lastDetect > 100) {
+      lastDetect = now;
+      aimCi = detectColor();
+      const t = aimCi >= 0 ? players.find(p => p.ci === aimCi && p.key !== myKey) : null;
+      const box = $('aimbox');
+      if (t) {
+        box.style.visibility = 'visible';
+        box.innerHTML = '玩家' + t.slot + '（' + PAL_NAME[t.ci] + '色）<br>' +
+          (t.alive ? '血量 <b>' + t.hp + '</b> / ' + MAX_HP : '<b>已淘汰</b>');
+      } else {
+        box.style.visibility = 'hidden';
+      }
+    }
+
+    // 準星
+    const cx = W / 2, cy = H / 2;
+    ctx.strokeStyle = 'rgba(255,255,255,.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 14, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, Math.PI * 2); ctx.fill();
+
+    // 簡單的槍形（右下角，槍口朝左上，射擊時後座）
+    recoil *= 0.85;
+    const kick = recoil * 16;
+    const muzzleX = W * 0.56, muzzleY = H * 0.80 + kick;
+    ctx.fillStyle = '#1b1f26';
+    ctx.fillRect(muzzleX, muzzleY, W * 0.36, H * 0.045);          // 槍管
+    ctx.fillRect(muzzleX + W * 0.24, muzzleY + H * 0.03, W * 0.07, H * 0.05);   // 槍身
+    ctx.fillRect(muzzleX + W * 0.22, muzzleY + H * 0.045, W * 0.045, H * 0.09); // 握把
+    ctx.fillStyle = '#3a414d';
+    ctx.fillRect(muzzleX, muzzleY, W * 0.36, H * 0.012);          // 槍管亮邊
+    if (recoil > 0.6) {                                           // 槍口火光
+      ctx.fillStyle = 'rgba(255,220,80,' + recoil + ')';
+      ctx.beginPath(); ctx.arc(muzzleX - 6, muzzleY + H * 0.02, 18 * recoil + 6, 0, Math.PI * 2); ctx.fill();
+    }
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // ===== 按鈕 =====
   $('mpHost').addEventListener('click', async () => {
     ensureAudio();
-    await startCamera();
-    await startGyro();
-    mpHostCreate();
+    try { await startCamera(); } catch (e) { return; }
+    hostCreate();
   });
-  $('mpJoinBtn').addEventListener('click', async () => {
+  $('mpJoin').addEventListener('click', async () => {
     const code = $('roomCode').value.trim();
     if (!/^\d{4}$/.test(code)) { setLobby('請輸入 4 位數的房間代碼'); return; }
     ensureAudio();
-    await startCamera();
-    await startGyro();
-    mpJoin(code);
+    try { await startCamera(); } catch (e) { return; }
+    join(code);
   });
   menu.addEventListener('click', e => {
-    if (e.target.id === 'mpStart' || e.target.id === 'mpAgain') mpStart();
+    if (e.target.id === 'mpStart') hostStart();
   });
-
-  $('start').addEventListener('click', async () => {
-    ensureAudio();
-    await startCamera();
-    await startGyro();
-    startGame();
-  });
-
-  rafId = requestAnimationFrame(frame);
 })();
 </script>
 </body>

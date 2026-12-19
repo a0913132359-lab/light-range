@@ -129,29 +129,43 @@
   // 目標用「世界角度」存放，所以會固定在空間中
   // 目標生成位置：約九成依生物偏好區域出現（蟑螂、螞蟻偏下；蚊子偏上；蒼蠅、蜘蛛偏中間），其餘隨機
   const SPAWN_MIN_YAW = 20, SPAWN_MIN_PITCH = 12;   // 偏移的最小值（度）
-  const CENTER_CHANCE = 0.2;                        // 其餘隨機時，中間附近出現的機率
+  const CENTER_CHANCE = 0.1;                        // 其餘隨機時，中間附近出現的機率
   const ZONE_CHANCE = 0.9;                          // 依偏好區域出現的機率
   function spawnTarget(now) {
     if (targets.length >= MAX_TARGETS) return;
     const img = BUG_IMGS[Math.floor(Math.random() * BUG_IMGS.length)];
     const sy = Math.random() < .5 ? -1 : 1, sp = Math.random() < .5 ? -1 : 1;
-    const sideYaw = sy * (SPAWN_MIN_YAW + Math.random() * (SPREAD_YAW - SPAWN_MIN_YAW));
     const upDown = (min, max) => min + Math.random() * (max - min);
-    let dy, dp;
-    if (Math.random() < ZONE_CHANCE && img.zone === 'bottom') {
-      dy = sideYaw; dp = -upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
-    } else if (Math.random() < ZONE_CHANCE && img.zone === 'top') {
-      dy = sideYaw; dp = upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
-    } else if (Math.random() < ZONE_CHANCE && img.zone === 'middle') {
-      dy = sideYaw; dp = sp * upDown(4, 10);
-    } else if (Math.random() < CENTER_CHANCE) {
-      dy = sy * (8 + Math.random() * 6); dp = sp * (4 + Math.random() * 4);
-    } else {
-      dy = sideYaw; dp = sp * upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
+    // 產生一個候選位置（依生物偏好區域）
+    const gen = () => {
+      const sideYaw = sy * (SPAWN_MIN_YAW + Math.random() * (SPREAD_YAW - SPAWN_MIN_YAW));
+      let dy, dp;
+      if (Math.random() < ZONE_CHANCE && img.zone === 'bottom') {
+        dy = sideYaw; dp = -upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
+      } else if (Math.random() < ZONE_CHANCE && img.zone === 'top') {
+        dy = sideYaw; dp = upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
+      } else if (Math.random() < ZONE_CHANCE && img.zone === 'middle') {
+        dy = sideYaw; dp = sp * upDown(4, 10);
+      } else if (Math.random() < CENTER_CHANCE) {
+        dy = sy * (8 + Math.random() * 6); dp = sp * (4 + Math.random() * 4);
+      } else {
+        dy = sideYaw; dp = sp * upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
+      }
+      return { yaw: aimYaw() + dy, pitch: aimPitch() + dp };
+    };
+    // 多取幾個候選，選離現有生物最遠的那一個，避免聚在一起
+    let best = null, bestD = -1;
+    for (let i = 0; i < 10; i++) {
+      const c = gen();
+      let dmin = Infinity;
+      targets.forEach(o => {
+        dmin = Math.min(dmin, Math.hypot(wrap(o.yaw - c.yaw), o.pitch - c.pitch));
+      });
+      if (dmin > bestD) { bestD = dmin; best = c; }
     }
     targets.push({
-      yaw: aimYaw() + dy,
-      pitch: aimPitch() + dp,
+      yaw: best.yaw,
+      pitch: best.pitch,
       born: now,
       life: 3500 + Math.random() * 1500,
       hue: [190, 280, 140][Math.floor(Math.random() * 3)],

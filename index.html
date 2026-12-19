@@ -57,7 +57,7 @@
   const MAX_TARGETS = 3;
   // 寫實昆蟲圖（assets 資料夾，透明背景 PNG）與偏好出現的區域
   const BUG_ZONE = { cockroach: 'bottom', ant: 'bottom', mosquito: 'top', fly: 'middle', spider: 'middle' };
-  const BUG_SCALE = { cockroach: 1.2, ant: 0.5, mosquito: 0.65, fly: 0.75, spider: 1.0 };   // 依真實體型比例
+  const BUG_SCALE = { cockroach: 1.2, ant: 0.5, mosquito: 0.65, fly: 0.75, spider: 1.6 };   // 依真實體型比例
   const BUG_IMGS = ['cockroach', 'ant', 'mosquito', 'fly', 'spider'].map(n => {
     const im = new Image(); im.src = 'assets/' + n + '.png'; im.zone = BUG_ZONE[n]; im.scale = BUG_SCALE[n]; return im;
   });

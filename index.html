@@ -152,11 +152,17 @@
     return { x: W / 2 + dy * ppd, y: H / 2 - dp * ppd };
   }
 
+  // 右下角拿拖鞋的手：預備姿勢與揮到底的姿勢（assets 資料夾，透明背景 PNG）
+  const HAND_READY = new Image(); HAND_READY.src = 'assets/hand_slipper.png';
+  const HAND_STRIKE = new Image(); HAND_STRIKE.src = 'assets/hand_slipper_strike.png';
+  let swatStart = -1;   // 發射時間（performance.now），-1 表示沒有在揮擊
+
   function shoot() {
     if (!running) return;
     shots++;
     sfxShot();
     recoil = 1;
+    swatStart = performance.now();
     const cx = W / 2, cy = H / 2;
     let hitIndex = -1, best = Infinity;
     targets.forEach((t, i) => {
@@ -215,6 +221,26 @@
     ctx.drawImage(im, p.x - w / 2, p.y - h / 2, w, h);
   }
 
+  function drawHand(now, cx, cy) {
+    const ready = HAND_READY;
+    if (!ready.complete || !ready.naturalWidth) return;
+    const hw = Math.min(W, H) * 0.5;
+    const restX = W - hw * 0.1, restY = H - hw * 0.25;   // 預備位置：右下角
+    let x = restX, y = restY, img = ready;
+    if (swatStart >= 0) {
+      const p = (now - swatStart) / 260;
+      if (p >= 1) { swatStart = -1; }
+      else {
+        const k = Math.sin(Math.PI * p);                  // 0 → 1 → 0：伸出去再收回
+        x = restX + (cx - restX) * k;
+        y = restY + (cy - restY) * k;
+        if (p > 0.3 && p < 0.75 && HAND_STRIKE.complete && HAND_STRIKE.naturalWidth) img = HAND_STRIKE;
+      }
+    }
+    const hh = hw * img.naturalHeight / img.naturalWidth;
+    ctx.drawImage(img, x - hw / 2, y - hh / 2, hw, hh);
+  }
+
   function frame(now) {
     if (!lastTick) lastTick = now;
     const dt = now - lastTick;
@@ -249,6 +275,7 @@
       if (Math.hypot(p.x - cx, p.y - cy) < (TARGET_R + AIM_R) * dpr) aimed = true;
     });
     drawCrosshair(cx, cy, aimed);
+    drawHand(now, cx, cy);
 
     sparks.forEach(s => { s.x += s.vx; s.y += s.vy; s.vx *= .92; s.vy *= .92; s.life -= .03; });
     sparks = sparks.filter(s => s.life > 0);

@@ -7,7 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.0/dist/mqtt.min.js"></script>
 <style>
   html,body { margin:0; height:100%; background:#000; overflow:hidden; font-family:"Microsoft JhengHei","PingFang TC",sans-serif; color:#e9fbff; user-select:none; -webkit-user-select:none; touch-action:none; }
-  #cam  { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; }
+  #cam  { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; background:#000; z-index:0; }
   #idbar{ position:fixed; top:0; left:0; right:0; z-index:1; opacity:.92; }
   #fx   { position:fixed; inset:0; width:100%; height:100%; z-index:2; }
   #flash{ position:fixed; inset:0; background:#ff1a1a; opacity:0; pointer-events:none; z-index:3; transition:opacity .15s; }
@@ -58,7 +58,7 @@
   const PAL_NAME = ['綠', '藍', '黃', '粉紅', '青', '橘'];
   const colorCss = ci => 'rgb(' + PAL[ci].join(',') + ')';
 
-  const BUILD = 'v6';
+  const BUILD = 'v7';
   // 房間訊息走公開 MQTT 伺服器（不需金鑰、不需 TURN 中繼）
   const MQTT_URL = 'wss://broker.hivemq.com:8884/mqtt';
   const ROOM_PREFIX = 'bugwar-v4/';

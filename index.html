@@ -257,7 +257,7 @@
       if (p >= 1) { swatStart = -1; }
       else {
         const k = easeInOut(p < .5 ? p * 2 : (1 - p) * 2);   // 0 → 1 → 0：伸出去再收回
-        const aimX = cx - hw * 0.45, aimY = cy - hh * 0.35;   // 揮到準星附近，手仍在畫面內
+        const aimX = W / 2 - hw / 2, aimY = H * 0.5 - hh * 0.5 - H * 0.06;   // 拍打位置：畫面正中央上方一點
         x = restX + (aimX - restX) * k;
         y = restY + (aimY - restY) * k;
         mix = (p > .35 && p < .65) ? 1 : 0;                      // 揮擊的瞬間直接換圖，不疊圖

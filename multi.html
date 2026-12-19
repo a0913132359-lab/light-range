@@ -142,6 +142,7 @@
     players = [{ key: 'host', slot: 1, ci: 0, hp: MAX_HP, alive: true }];
     status = 'lobby'; winner = null;
     $('hostArea').style.display = 'none';
+    $('joinArea').style.display = 'none';
     peer.on('open', () => showHostLobby());
     peer.on('error', e => setLobby('連線失敗（' + e.type + '），請重新整理再試'));
     peer.on('connection', conn => {
@@ -182,6 +183,7 @@
     peer = new Peer();
     mp = { role: 'client', conns: [], hostConn: null, code };
     $('hostArea').style.display = 'none';
+    $('joinArea').style.display = 'none';
     peer.on('open', () => {
       const conn = peer.connect('bugwar' + code, { reliable: true });
       mp.hostConn = conn; mp.conns = [conn];

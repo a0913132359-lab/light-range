@@ -30,7 +30,7 @@
 
 <div id="hud">
   <div class="stat">分數 <b id="score">0</b><br>命中 <b id="hits">0</b> / 射擊 <b id="shots">0</b></div>
-  <div class="stat">時間 <b id="time">60</b> 秒<br>命中率 <b id="acc">--</b></div>
+  <div class="stat">時間 <b id="time">30</b> 秒<br>命中率 <b id="acc">--</b></div>
 </div>
 <div id="tools"><button class="tool" id="snap">📷 拍照</button><button class="tool" id="rec">🎬 錄影</button></div>
 
@@ -50,7 +50,7 @@
   const flash = document.getElementById('flash');
   const $ = id => document.getElementById(id);
 
-  const DURATION = 60;        // 秒
+  const DURATION = 30;        // 秒
   const MAX_TARGETS = 3;
   // 寫實昆蟲圖（assets 資料夾，透明背景 PNG）與偏好出現的區域
   const BUG_ZONE = { cockroach: 'bottom', ant: 'bottom', mosquito: 'top', fly: 'middle', spider: 'middle' };

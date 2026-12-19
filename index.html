@@ -52,9 +52,10 @@
 
   const DURATION = 60;        // 秒
   const MAX_TARGETS = 3;
-  // 寫實昆蟲圖（assets 資料夾，透明背景 PNG）
+  // 寫實昆蟲圖（assets 資料夾，透明背景 PNG）與偏好出現的區域
+  const BUG_ZONE = { cockroach: 'bottom', ant: 'bottom', mosquito: 'top', fly: 'middle', spider: 'middle' };
   const BUG_IMGS = ['cockroach', 'ant', 'mosquito', 'fly', 'spider'].map(n => {
-    const im = new Image(); im.src = 'assets/' + n + '.png'; return im;
+    const im = new Image(); im.src = 'assets/' + n + '.png'; im.zone = BUG_ZONE[n]; return im;
   });
   const TARGET_R = 46;        // 目標半徑（CSS px）
   const AIM_R = 52;           // 準心判定半徑（CSS px）
@@ -133,19 +134,27 @@
   }
 
   // 目標用「世界角度」存放，所以會固定在空間中
-  // 目標生成位置：四個對角為主，偶爾出現在中間附近，離準星都保留一點距離
-  const SPAWN_MIN_YAW = 20, SPAWN_MIN_PITCH = 12;   // 對角位置的最小偏移（度）
-  const CENTER_CHANCE = 0.2;                        // 中間附近出現的機率
+  // 目標生成位置：約九成依生物偏好區域出現（蟑螂、螞蟻偏下；蚊子偏上；蒼蠅、蜘蛛偏中間），其餘隨機
+  const SPAWN_MIN_YAW = 20, SPAWN_MIN_PITCH = 12;   // 偏移的最小值（度）
+  const CENTER_CHANCE = 0.2;                        // 其餘隨機時，中間附近出現的機率
+  const ZONE_CHANCE = 0.9;                          // 依偏好區域出現的機率
   function spawnTarget(now) {
     if (targets.length >= MAX_TARGETS) return;
+    const img = BUG_IMGS[Math.floor(Math.random() * BUG_IMGS.length)];
     const sy = Math.random() < .5 ? -1 : 1, sp = Math.random() < .5 ? -1 : 1;
+    const sideYaw = sy * (SPAWN_MIN_YAW + Math.random() * (SPREAD_YAW - SPAWN_MIN_YAW));
+    const upDown = (min, max) => min + Math.random() * (max - min);
     let dy, dp;
-    if (Math.random() < CENTER_CHANCE) {
-      dy = sy * (8 + Math.random() * 6);
-      dp = sp * (4 + Math.random() * 4);
+    if (Math.random() < ZONE_CHANCE && img.zone === 'bottom') {
+      dy = sideYaw; dp = -upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
+    } else if (Math.random() < ZONE_CHANCE && img.zone === 'top') {
+      dy = sideYaw; dp = upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
+    } else if (Math.random() < ZONE_CHANCE && img.zone === 'middle') {
+      dy = sideYaw; dp = sp * upDown(4, 10);
+    } else if (Math.random() < CENTER_CHANCE) {
+      dy = sy * (8 + Math.random() * 6); dp = sp * (4 + Math.random() * 4);
     } else {
-      dy = sy * (SPAWN_MIN_YAW + Math.random() * (SPREAD_YAW - SPAWN_MIN_YAW));
-      dp = sp * (SPAWN_MIN_PITCH + Math.random() * (SPREAD_PITCH - SPAWN_MIN_PITCH));
+      dy = sideYaw; dp = sp * upDown(SPAWN_MIN_PITCH, SPREAD_PITCH);
     }
     targets.push({
       yaw: aimYaw() + dy,
@@ -153,7 +162,7 @@
       born: now,
       life: 3500 + Math.random() * 1500,
       hue: [190, 280, 140][Math.floor(Math.random() * 3)],
-      bug: BUG_IMGS[Math.floor(Math.random() * BUG_IMGS.length)]
+      bug: img
     });
   }
 

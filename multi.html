@@ -36,6 +36,7 @@
   <div id="hostArea"><button class="big" id="mpHost">建立房間</button></div>
   <div id="joinArea"><input id="roomCode" maxlength="4" inputmode="numeric" placeholder="房間代碼"> <button class="big" id="mpJoin">加入房間</button></div>
   <div id="lobby"></div>
+  <button class="big" id="mpStart" style="display:none">開始對戰</button>
   <div id="result"></div>
 </div>
 
@@ -168,8 +169,9 @@
   }
 
   function showHostLobby() {
-    setLobby('房間代碼：<b>' + mp.code + '</b><br>目前 ' + players.length + ' 人（2 到 6 人）<br>' +
-      '<button class="big" id="mpStart">開始對戰</button>');
+    setLobby('房間代碼：<b>' + mp.code + '</b><br>目前 ' + players.length + ' 人（2 到 6 人，至少 2 人才能開始）');
+    $('mpStart').textContent = '開始對戰';
+    $('mpStart').style.display = 'inline-block';
   }
   function broadcastLobby() {
     mp.conns.forEach(c => c.send({ t: 'lobby', n: players.length }));
@@ -196,6 +198,7 @@
     if (players.length < 2) { setLobby('至少需要 2 人才能開始'); return; }
     players.forEach(p => { p.hp = MAX_HP; p.alive = true; });
     status = 'running'; winner = null;
+    $('mpStart').style.display = 'none';
     broadcastState();
     applyState();
   }
@@ -271,9 +274,12 @@
     $('result').innerHTML = '<h1>本回合結束</h1><p>' + (w ? name(w) + ' 獲勝！' : '平手') + '</p>' +
       players.map(p => name(p) + '　剩 ' + p.hp + ' 血').join('<br>');
     if (mp && mp.role === 'host') {
-      setLobby('<button class="big" id="mpStart">再玩一次</button>');
+      setLobby('');
+      $('mpStart').textContent = '再玩一次';
+      $('mpStart').style.display = 'inline-block';
     } else {
       setLobby('等待房主開始下一回合');
+      $('mpStart').style.display = 'none';
     }
   }
 
@@ -357,9 +363,7 @@
     try { await startCamera(); } catch (e) { return; }
     join(code);
   });
-  menu.addEventListener('click', e => {
-    if (e.target.id === 'mpStart') hostStart();
-  });
+  $('mpStart').addEventListener('click', hostStart);
 })();
 </script>
 </body>

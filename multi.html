@@ -58,7 +58,7 @@
   const PAL_NAME = ['綠', '藍', '黃', '粉紅', '青', '橘'];
   const colorCss = ci => 'rgb(' + PAL[ci].join(',') + ')';
 
-  const BUILD = 'v13';
+  const BUILD = 'v14';
   // 房間訊息走公開 MQTT 伺服器（不需金鑰、不需 TURN 中繼）
   const MQTT_URL = 'wss://broker.hivemq.com:8884/mqtt';
   const ROOM_PREFIX = 'bugwar-v4/';
@@ -101,7 +101,7 @@
       }
     }
     cam.srcObject = stream;
-    cam.style.transform = camFacing === 'user' ? 'scaleX(-1)' : 'none';   // 前鏡頭畫面鏡像，後鏡頭不翻轉
+    applyCamTransform();
     await cam.play();
   }
 
@@ -109,6 +109,43 @@
   const dc = document.createElement('canvas');
   dc.width = 64; dc.height = 48;
   const dctx = dc.getContext('2d', { willReadFrequently: true });
+
+  // ===== 畫面縮放（兩指捏合／張開）=====
+  let zoom = 1, pinchBase = null, zoomBase = 1;
+  function applyCamTransform() {
+    cam.style.transform = 'scale(' + zoom + ')' + (camFacing === 'user' ? ' scaleX(-1)' : '');
+  }
+  const ptrs = new Map();
+  let pendingShot = null;
+  const ptrDist = () => {
+    const [a, b] = [...ptrs.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  fx.addEventListener('pointerdown', e => {
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    ensureAudio();
+    if (ptrs.size === 1) {
+      // 等 120 毫秒：若第二根手指進來就是捏合，不射擊
+      pendingShot = setTimeout(() => { pendingShot = null; fire(); }, 120);
+    } else {
+      clearTimeout(pendingShot); pendingShot = null;
+      if (ptrs.size === 2) { pinchBase = ptrDist(); zoomBase = zoom; }
+    }
+  });
+  fx.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 2 && pinchBase) {
+      zoom = Math.min(3, Math.max(1, zoomBase * ptrDist() / pinchBase));
+      applyCamTransform();
+    }
+  });
+  const ptrEnd = e => {
+    ptrs.delete(e.pointerId);
+    if (ptrs.size < 2) pinchBase = null;
+  };
+  fx.addEventListener('pointerup', ptrEnd);
+  fx.addEventListener('pointercancel', ptrEnd);
 
   function detectColor() {
     if (!cam.videoWidth) return -1;
@@ -354,7 +391,6 @@
     }
   }
 
-  fx.addEventListener('pointerdown', () => { ensureAudio(); fire(); });
 
   // ===== 畫面：準星、槍、瞄準到敵人時顯示血量 =====
   function frame(now) {

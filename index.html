@@ -445,11 +445,20 @@
     fl.style.opacity = .8; setTimeout(() => { fl.style.opacity = 0; }, 120);
   }
   let recorder = null, recTimer = null, compTimer = null, recChunks = [];
-  function toggleRecord() {
+  let micStream = null, micNode = null;
+  async function toggleRecord() {
     if (recorder) { stopRecord(); return; }
     if (!window.MediaRecorder) { alert('這個瀏覽器不支援錄影'); return; }
     const type = MediaRecorder.isTypeSupported('video/webm') ? 'video/webm' : '';
     ensureAudio();
+    // 麥克風：錄進外面的聲音（包含你的聲音）。不接到喇叭，避免回音。
+    if (!micStream && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        micNode = actx.createMediaStreamSource(micStream);
+        micNode.connect(recDest);
+      } catch (e) { micStream = null; micNode = null; }
+    }
     const vs = comp.captureStream(30);
     if (recDest) recDest.stream.getAudioTracks().forEach(t => vs.addTrack(t));
     recorder = new MediaRecorder(vs, type ? { mimeType: type } : undefined);
@@ -466,6 +475,8 @@
     if (!recorder) return;
     clearTimeout(recTimer); clearInterval(compTimer);
     recorder.stop(); recorder = null;
+    if (micNode) { try { micNode.disconnect(); } catch (e) {} micNode = null; }
+    if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
     $('rec').textContent = '🎬 錄影';
   }
   $('snap').addEventListener('click', takePhoto);

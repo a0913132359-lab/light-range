@@ -241,24 +241,37 @@
     ctx.drawImage(im, p.x - w / 2, p.y - h / 2, w, h);
   }
 
+  // 手的位置與揮擊：手放大、整隻手都在畫面內；揮擊用緩和的曲線，拿拖鞋的姿勢平滑切換
+  function easeInOut(t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
   function drawHand(now, cx, cy) {
-    const ready = HAND_READY;
+    const ready = HAND_READY, strike = HAND_STRIKE;
     if (!ready.complete || !ready.naturalWidth) return;
-    const hw = Math.min(W, H) * 0.5;
-    const restX = W - hw * 0.1, restY = H - hw * 0.25;   // 預備位置：右下角
-    let x = restX, y = restY, img = ready;
+    const hw = Math.min(W, H) * 0.8;                        // 手的寬度：約螢幕寬的八成
+    const hh = hw * ready.naturalHeight / ready.naturalWidth;
+    const m = hw * 0.02;
+    const restX = W - hw - m, restY = H - hh - m;            // 預備位置：右下角，留一點邊界
+    let x = restX, y = restY, mix = 0;
     if (swatStart >= 0) {
-      const p = (now - swatStart) / 260;
+      const p = (now - swatStart) / 340;
       if (p >= 1) { swatStart = -1; }
       else {
-        const k = Math.sin(Math.PI * p);                  // 0 → 1 → 0：伸出去再收回
-        x = restX + (cx - restX) * k;
-        y = restY + (cy - restY) * k;
-        if (p > 0.3 && p < 0.75 && HAND_STRIKE.complete && HAND_STRIKE.naturalWidth) img = HAND_STRIKE;
+        const k = easeInOut(p < .5 ? p * 2 : (1 - p) * 2);   // 0 → 1 → 0：伸出去再收回
+        const aimX = cx - hw * 0.45, aimY = cy - hh * 0.35;   // 揮到準星附近，手仍在畫面內
+        x = restX + (aimX - restX) * k;
+        y = restY + (aimY - restY) * k;
+        mix = Math.max(0, 1 - Math.abs(p - .5) * 4);          // 預備→揮擊→預備，淡入淡出切換
       }
     }
-    const hh = hw * img.naturalHeight / img.naturalWidth;
-    ctx.drawImage(img, x - hw / 2, y - hh / 2, hw, hh);
+    x = Math.min(Math.max(x, 0), W - hw);
+    y = Math.min(Math.max(y, 0), H - hh);
+    ctx.save();
+    ctx.globalAlpha = 1 - mix;
+    ctx.drawImage(ready, x, y, hw, hh);
+    if (mix > 0 && strike.complete && strike.naturalWidth) {
+      ctx.globalAlpha = mix;
+      ctx.drawImage(strike, x, y, hw, hh);
+    }
+    ctx.restore();
   }
 
   function frame(now) {

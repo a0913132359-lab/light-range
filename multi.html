@@ -59,7 +59,7 @@
   const PAL_NAME = ['綠', '藍', '黃', '粉紅', '青', '橘'];
   const colorCss = ci => 'rgb(' + PAL[ci].join(',') + ')';
 
-  const BUILD = 'v18';
+  const BUILD = 'v19';
   // 房間訊息走公開 MQTT 伺服器（不需金鑰、不需 TURN 中繼）
   const MQTT_URL = 'wss://broker.hivemq.com:8884/mqtt';
   const ROOM_PREFIX = 'bugwar-v4/';
@@ -161,12 +161,12 @@
         const dd = dr * dr + dg * dg + db * db;
         if (dd < bd) { bd = dd; best = k; }
       }
-      if (bd < 90 * 90) cnt[best]++;
+      if (bd < 120 * 120) cnt[best]++;
     }
     lastCounts = cnt;
     let bk = -1, bc = 0;
     for (let k = 0; k < cnt.length; k++) if (cnt[k] > bc) { bc = cnt[k]; bk = k; }
-    return bc >= 3072 * 0.02 ? bk : -1;   // 整個畫面至少 2% 的像素是同一種識別色才算
+    return bc >= 3072 * 0.005 ? bk : -1;   // 整個畫面至少 0.5% 的像素是同一種識別色才算
   }
 
   // ===== 音效（程式合成的槍聲）=====

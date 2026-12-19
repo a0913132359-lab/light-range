@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>光影靶場｜第一版 v2</title>
+<style>
+  html, body { margin:0; height:100%; background:#05070d; overflow:hidden; font-family:"Microsoft JhengHei","PingFang TC",sans-serif; color:#cfe9ff; user-select:none; -webkit-user-select:none; touch-action:none; }
+  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; }
+  #fx  { position:fixed; inset:0; width:100%; height:100%; z-index:1; }
+  #hud { position:fixed; top:0; left:0; right:0; padding:12px 16px; display:flex; justify-content:space-between; align-items:flex-start; z-index:2; pointer-events:none; text-shadow:0 0 8px #00e5ff; }
+  .stat { font-size:14px; line-height:1.5; background:rgba(0,20,40,.45); padding:6px 10px; border:1px solid #00e5ff55; border-radius:8px; }
+  .stat b { font-size:22px; color:#00f0ff; }
+  #recal { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); z-index:2; font-size:14px; padding:8px 18px; border-radius:20px; border:1px solid #00f0ff; background:rgba(0,20,40,.55); color:#e9fbff; pointer-events:auto; display:none; }
+  #menu { position:fixed; inset:0; z-index:3; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(3,6,14,.8); gap:14px; text-align:center; padding:20px; }
+  #menu h1 { margin:0; font-size:34px; color:#00f0ff; text-shadow:0 0 16px #00e5ff, 0 0 4px #fff; letter-spacing:3px; }
+  #menu p  { margin:0; font-size:15px; opacity:.92; line-height:1.7; max-width:340px; }
+  button.big { font-size:18px; padding:12px 34px; border-radius:30px; border:2px solid #00f0ff; background:rgba(0,240,255,.12); color:#e9fbff; box-shadow:0 0 14px #00e5ff77; cursor:pointer; font-family:inherit; }
+  button.big:active { transform:scale(.97); }
+  #note { font-size:12px; opacity:.65; margin-top:6px; max-width:340px; line-height:1.6; }
+  #flash { position:fixed; inset:0; background:#00f0ff; opacity:0; pointer-events:none; z-index:2; transition:opacity .12s; }
+</style>
+</head>
+<body>
+
+<video id="cam" autoplay playsinline muted></video>
+<canvas id="fx"></canvas>
+<div id="flash"></div>
+
+<div id="hud">
+  <div class="stat">分數 <b id="score">0</b><br>命中 <b id="hits">0</b> / 射擊 <b id="shots">0</b></div>
+  <div class="stat">時間 <b id="time">60</b> 秒<br>命中率 <b id="acc">--</b></div>
+</div>
+<button id="recal">校正準心</button>
+
+<div id="menu">
+  <h1>光影靶場</h1>
+  <p>按住螢幕拖曳可以轉動視角，或直接轉動手機瞄準。準心套住發光目標後，點擊螢幕射擊。</p>
+  <button class="big" id="start">開始練習</button>
+  <div id="note">需要開啟鏡頭與陀螺儀權限。若無法開啟鏡頭，會以深色背景練習。若要使用鏡頭，請用 https 網址開啟。</div>
+</div>
+
+<script>
+(function () {
+  const cam = document.getElementById('cam');
+  const fx = document.getElementById('fx');
+  const ctx = fx.getContext('2d');
+  const menu = document.getElementById('menu');
+  const flash = document.getElementById('flash');
+  const recal = document.getElementById('recal');
+  const $ = id => document.getElementById(id);
+
+  const DURATION = 60;        // 秒
+  const MAX_TARGETS = 3;
+  const TARGET_R = 46;        // 目標半徑（CSS px）
+  const AIM_R = 52;           // 準心判定半徑（CSS px）
+  const SPAWN_MS = 1200;
+  const FOV_H = 70;           // 水平視角（度），用來換算角度與螢幕像素
+  const SPREAD_YAW = 35;      // 目標出現的左右範圍（度）
+  const SPREAD_PITCH = 18;    // 目標出現的上下範圍（度）
+
+  let W = 0, H = 0, dpr = 1, ppd = 1;   // ppd = 每度對應的裝置像素
+  let running = false;
+  let score = 0, hits = 0, shots = 0, timeLeft = DURATION;
+  let targets = [], lastSpawn = 0, lastTick = 0, rafId = 0;
+  let recoil = 0, sparks = [];
+
+  // 瞄準角度：陀螺儀角度 + 拖曳偏移（都是相對於開始時的方向）
+  let gyro = { yaw: 0, pitch: 0 };
+  let base = null;            // 校正用的起始陀螺儀讀值
+  let drag = { yaw: 0, pitch: 0 };
+  let hasGyro = false;
+
+  function wrap(a) { return ((a + 540) % 360) - 180; }
+  function aimYaw()   { return gyro.yaw + drag.yaw; }
+  function aimPitch() { return gyro.pitch + drag.pitch; }
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = fx.width = Math.round(window.innerWidth * dpr);
+    H = fx.height = Math.round(window.innerHeight * dpr);
+    fx.style.width = window.innerWidth + 'px';
+    fx.style.height = window.innerHeight + 'px';
+    ppd = W / FOV_H;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // 鏡頭（失敗則用深色背景）
+  async function startCamera() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' }, audio: false
+      });
+      cam.srcObject = stream;
+    } catch (e) {
+      cam.style.display = 'none';
+    }
+  }
+
+  // 陀螺儀（iOS 需要使用者同意，必須在點擊事件中呼叫）
+  async function startGyro() {
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' &&
+          typeof DeviceOrientationEvent.requestPermission === 'function') {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== 'granted') return;
+      }
+      window.addEventListener('deviceorientation', onOrient);
+    } catch (e) { /* 沒有陀螺儀就只能拖曳 */ }
+  }
+
+  function onOrient(e) {
+    if (e.alpha == null || e.beta == null) return;
+    if (!base) base = { a: e.alpha, b: e.beta };
+    hasGyro = true;
+    // 方向依一般手機陀螺儀的定義：向右轉時瞄準往右
+    gyro.yaw = -wrap(e.alpha - base.a);
+    gyro.pitch = -(e.beta - base.b);
+  }
+
+  function recalibrate() {
+    base = null;
+    drag = { yaw: 0, pitch: 0 };
+    gyro = { yaw: 0, pitch: 0 };
+    targets = [];
+    recal.style.display = 'none';
+  }
+
+  // 目標用「世界角度」存放，所以會固定在空間中
+  function spawnTarget(now) {
+    if (targets.length >= MAX_TARGETS) return;
+    targets.push({
+      yaw: aimYaw() + (Math.random() * 2 - 1) * SPREAD_YAW,
+      pitch: aimPitch() + (Math.random() * 2 - 1) * SPREAD_PITCH,
+      born: now,
+      life: 3500 + Math.random() * 1500,
+      hue: [190, 280, 140][Math.floor(Math.random() * 3)]
+    });
+  }
+
+  // 世界角度 → 螢幕座標
+  function toScreen(t) {
+    const dy = wrap(t.yaw - aimYaw());
+    const dp = t.pitch - aimPitch();
+    return { x: W / 2 + dy * ppd, y: H / 2 - dp * ppd };
+  }
+
+  function shoot() {
+    if (!running) return;
+    shots++;
+    recoil = 1;
+    const cx = W / 2, cy = H / 2;
+    let hitIndex = -1, best = Infinity;
+    targets.forEach((t, i) => {
+      const p = toScreen(t);
+      const d = Math.hypot(p.x - cx, p.y - cy);
+      if (d < (TARGET_R + AIM_R) * dpr && d < best) { best = d; hitIndex = i; }
+    });
+    if (hitIndex >= 0) {
+      const p = toScreen(targets[hitIndex]);
+      hits++;
+      score += 100;
+      for (let k = 0; k < 18; k++) {
+        sparks.push({ x: p.x, y: p.y, vx: (Math.random() - .5) * 14, vy: (Math.random() - .5) * 14, life: 1, hue: targets[hitIndex].hue });
+      }
+      targets.splice(hitIndex, 1);
+      flash.style.opacity = .18;
+      setTimeout(() => flash.style.opacity = 0, 90);
+    } else {
+      score = Math.max(0, score - 10);
+    }
+    updateHud();
+  }
+
+  function updateHud() {
+    $('score').textContent = score;
+    $('hits').textContent = hits;
+    $('shots').textContent = shots;
+    $('acc').textContent = shots ? Math.round(hits / shots * 100) + '%' : '--';
+    $('time').textContent = Math.max(0, Math.ceil(timeLeft));
+  }
+
+  function drawCrosshair(cx, cy, aimed) {
+    const r = (AIM_R + recoil * 8) * dpr;
+    const col = aimed ? '#7dff9c' : '#00f0ff';
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.shadowColor = col; ctx.shadowBlur = 14;
+    ctx.lineWidth = 2 * dpr;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    const g = 10 * dpr;
+    ctx.beginPath();
+    ctx.moveTo(cx - r - g, cy); ctx.lineTo(cx - r + g * .3, cy);
+    ctx.moveTo(cx + r - g * .3, cy); ctx.lineTo(cx + r + g, cy);
+    ctx.moveTo(cx, cy - r - g); ctx.lineTo(cx, cy - r + g * .3);
+    ctx.moveTo(cx, cy + r - g * .3); ctx.lineTo(cx, cy + r + g);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawTarget(t, now, p) {
+    const age = now - t.born;
+    const remain = 1 - age / t.life;
+    const pulse = 1 + Math.sin(age / 180) * .05;
+    const r = TARGET_R * dpr * pulse;
+    ctx.save();
+    ctx.shadowColor = `hsl(${t.hue},100%,60%)`;
+    ctx.shadowBlur = 24;
+    ctx.fillStyle = `hsla(${t.hue},100%,55%,.22)`;
+    ctx.strokeStyle = `hsl(${t.hue},100%,65%)`;
+    ctx.lineWidth = 3 * dpr;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(p.x, p.y, r * .45, 0, Math.PI * 2);
+    ctx.fillStyle = `hsl(${t.hue},100%,80%)`; ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#ffffffaa';
+    ctx.lineWidth = 4 * dpr;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + 10 * dpr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, remain));
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function frame(now) {
+    if (!lastTick) lastTick = now;
+    const dt = now - lastTick;
+    lastTick = now;
+
+    if (running) {
+      timeLeft -= dt / 1000;
+      if (now - lastSpawn > SPAWN_MS) { spawnTarget(now); lastSpawn = now; }
+      targets = targets.filter(t => now - t.born < t.life);
+      if (timeLeft <= 0) { endGame(); return; }
+      updateHud();
+    }
+
+    ctx.clearRect(0, 0, W, H);
+    if (!cam.srcObject || cam.style.display === 'none') {
+      ctx.fillStyle = '#05070d'; ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = '#00e5ff14'; ctx.lineWidth = 1;
+      const step = 40 * dpr;
+      // 格線跟著視角移動，讓轉動手機時有空間感
+      const offX = ((-aimYaw() * ppd) % step + step) % step;
+      const offY = ((aimPitch() * ppd) % step + step) % step;
+      for (let x = offX; x < W; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+      for (let y = offY; y < H; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+    }
+
+    const cx = W / 2, cy = H / 2;
+    let aimed = false;
+    targets.forEach(t => {
+      const p = toScreen(t);
+      if (p.x < -200 || p.x > W + 200 || p.y < -200 || p.y > H + 200) return;
+      drawTarget(t, now, p);
+      if (Math.hypot(p.x - cx, p.y - cy) < (TARGET_R + AIM_R) * dpr) aimed = true;
+    });
+    drawCrosshair(cx, cy, aimed);
+
+    sparks.forEach(s => { s.x += s.vx; s.y += s.vy; s.vx *= .92; s.vy *= .92; s.life -= .03; });
+    sparks = sparks.filter(s => s.life > 0);
+    sparks.forEach(s => {
+      ctx.fillStyle = `hsla(${s.hue},100%,70%,${s.life})`;
+      ctx.beginPath(); ctx.arc(s.x, s.y, 3 * dpr, 0, Math.PI * 2); ctx.fill();
+    });
+
+    recoil *= .85;
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function startGame() {
+    score = 0; hits = 0; shots = 0; timeLeft = DURATION;
+    targets = []; sparks = []; lastSpawn = 0; lastTick = 0;
+    running = true;
+    menu.style.display = 'none';
+    recal.style.display = 'block';
+    updateHud();
+  }
+
+  function endGame() {
+    running = false;
+    recal.style.display = 'none';
+    const acc = shots ? Math.round(hits / shots * 100) : 0;
+    menu.innerHTML =
+      '<h1>本回合結束</h1>' +
+      '<p>分數 ' + score + '<br>命中 ' + hits + ' / 射擊 ' + shots + '<br>命中率 ' + acc + '%</p>' +
+      '<button class="big" id="again">再玩一次</button>';
+    menu.style.display = 'flex';
+    $('again').addEventListener('click', startGame);
+  }
+
+  // 拖曳與點擊：移動超過一點就當作拖曳，否則視為射擊
+  let press = null;
+  fx.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    press = { x: e.clientX, y: e.clientY, moved: false };
+  });
+  fx.addEventListener('pointermove', e => {
+    if (!press) return;
+    const dx = e.clientX - press.x, dy = e.clientY - press.y;
+    if (!press.moved && Math.hypot(dx, dy) < 8) return;
+    press.moved = true;
+    drag.yaw += -(e.clientX - press.x) / (ppd / dpr);
+    drag.pitch += (e.clientY - press.y) / (ppd / dpr);
+    press.x = e.clientX; press.y = e.clientY;
+  });
+  fx.addEventListener('pointerup', () => {
+    if (press && !press.moved) shoot();
+    press = null;
+  });
+
+  recal.addEventListener('click', e => { e.stopPropagation(); recalibrate(); });
+
+  $('start').addEventListener('click', async () => {
+    await startCamera();
+    await startGyro();
+    startGame();
+  });
+
+  rafId = requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

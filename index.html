@@ -52,6 +52,7 @@
 
   const DURATION = 60;        // 秒
   const MAX_TARGETS = 3;
+  const BUGS = ['🪳', '🕷️', '🐜', '🦗'];   // 蟑螂、蜘蛛、螞蟻、蟋蟀
   const TARGET_R = 46;        // 目標半徑（CSS px）
   const AIM_R = 52;           // 準心判定半徑（CSS px）
   const SPAWN_MS = 1200;
@@ -136,7 +137,8 @@
       pitch: aimPitch() + (Math.random() * 2 - 1) * SPREAD_PITCH,
       born: now,
       life: 3500 + Math.random() * 1500,
-      hue: [190, 280, 140][Math.floor(Math.random() * 3)]
+      hue: [190, 280, 140][Math.floor(Math.random() * 3)],
+      bug: BUGS[Math.floor(Math.random() * BUGS.length)]
     });
   }
 
@@ -225,6 +227,16 @@
     ctx.restore();
   }
 
+  function drawBug(t, p) {
+    const size = Math.round(TARGET_R * dpr * 1.1);
+    ctx.save();
+    ctx.font = size + 'px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(t.bug, p.x, p.y);
+    ctx.restore();
+  }
+
   function frame(now) {
     if (!lastTick) lastTick = now;
     const dt = now - lastTick;
@@ -256,6 +268,7 @@
       const p = toScreen(t);
       if (p.x < -200 || p.x > W + 200 || p.y < -200 || p.y > H + 200) return;
       drawTarget(t, now, p);
+      drawBug(t, p);
       if (Math.hypot(p.x - cx, p.y - cy) < (TARGET_R + AIM_R) * dpr) aimed = true;
     });
     drawCrosshair(cx, cy, aimed);

@@ -57,6 +57,17 @@
   const PAL_NAME = ['綠', '藍', '黃', '粉紅', '青', '橘'];
   const colorCss = ci => 'rgb(' + PAL[ci].join(',') + ')';
 
+  // 連線設定：STUN 找位置，TURN（公開免費中繼）在直連失敗時轉送資料
+  const PEER_OPTS = {
+    config: {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'],
+          username: 'openrelayproject', credential: 'openrelayproject' }
+      ]
+    }
+  };
+
   let W = 0, H = 0, dpr = 1;
   let peer = null, mp = null;          // mp: { role:'host'|'client', conns:[], hostConn, code }
   let myKey = null, myCi = 0, prevHp = MAX_HP;
@@ -136,7 +147,7 @@
 
   function hostCreate() {
     const code = String(1000 + Math.floor(Math.random() * 9000));
-    peer = new Peer('bugwar' + code);
+    peer = new Peer('bugwar' + code, PEER_OPTS);
     mp = { role: 'host', conns: [], code };
     myKey = 'host'; myCi = 0;
     players = [{ key: 'host', slot: 1, ci: 0, hp: MAX_HP, alive: true }];
@@ -180,7 +191,7 @@
   }
 
   function join(code) {
-    peer = new Peer();
+    peer = new Peer(PEER_OPTS);
     mp = { role: 'client', conns: [], hostConn: null, code };
     $('hostArea').style.display = 'none';
     $('joinArea').style.display = 'none';
@@ -188,6 +199,11 @@
       const conn = peer.connect('bugwar' + code, { reliable: true });
       mp.hostConn = conn; mp.conns = [conn];
       setLobby('連線中…');
+      // 12 秒內沒連上就提示，不再一直轉圈
+      const timer = setTimeout(() => {
+        if (!conn.open) setLobby('連線失敗，請確認房間代碼與網路後重試（重新整理後再加入）');
+      }, 12000);
+      conn.on('open', () => clearTimeout(timer));
       conn.on('open', () => setLobby('已送出加入要求，等待房主…'));
       conn.on('data', onClientMsg);
       conn.on('close', () => setLobby('與房主斷線，請重新整理後再加入'));

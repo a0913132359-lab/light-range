@@ -33,6 +33,7 @@
 </div>
 <div id="menu">
   <h1>對戰射擊遊戲</h1>
+  <div id="nickArea"><input id="nick" maxlength="8" placeholder="暱稱（可不填）"></div>
   <div id="hostArea"><button class="big" id="mpHost">建立房間</button></div>
   <div id="joinArea"><input id="roomCode" maxlength="4" inputmode="numeric" placeholder="房間代碼"> <button class="big" id="mpJoin">加入房間</button></div>
   <div id="lobby"></div>
@@ -57,14 +58,16 @@
   const PAL_NAME = ['綠', '藍', '黃', '粉紅', '青', '橘'];
   const colorCss = ci => 'rgb(' + PAL[ci].join(',') + ')';
 
-  const BUILD = 'v12';
+  const BUILD = 'v13';
   // 房間訊息走公開 MQTT 伺服器（不需金鑰、不需 TURN 中繼）
   const MQTT_URL = 'wss://broker.hivemq.com:8884/mqtt';
   const ROOM_PREFIX = 'bugwar-v4/';
   const rndId = () => Math.random().toString(36).slice(2, 10);
 
   let W = 0, H = 0, dpr = 1;
-  let mp = null;   // mp: { role:'host'|'client', code, base, cli, id, joined }
+  let mp = null;
+  const cleanNick = v => String(v || '').trim().slice(0, 8);
+  const pname = p => p.name || ('玩家' + p.slot);   // mp: { role:'host'|'client', code, base, cli, id, joined }
   let myKey = null, myCi = 0, prevHp = MAX_HP;
   let status = 'lobby', winner = null;
   let players = [];                    // { key, slot, ci, hp, alive }
@@ -160,8 +163,9 @@
     const code = String(1000 + Math.floor(Math.random() * 9000));
     mp = { role: 'host', code, base: ROOM_PREFIX + code, cli: null };
     myKey = 'host'; myCi = 0;
-    players = [{ key: 'host', slot: 1, ci: 0, hp: MAX_HP, alive: true }];
+    players = [{ key: 'host', slot: 1, name: cleanNick($('nick').value), ci: 0, hp: MAX_HP, alive: true }];
     status = 'lobby'; winner = null;
+    $('nickArea').style.display = 'none';
     $('hostArea').style.display = 'none';
     $('joinArea').style.display = 'none';
     setLobby('連線伺服器中…');
@@ -188,11 +192,13 @@
     const id = 'c-' + rndId();
     mp = { role: 'client', code, base: ROOM_PREFIX + code, cli: null, id, joined: false };
     myKey = null;
+    const nick = cleanNick($('nick').value);
+    $('nickArea').style.display = 'none';
     $('hostArea').style.display = 'none';
     $('joinArea').style.display = 'none';
     setLobby('連線伺服器中…');
     let retry = null, tries = 0;
-    const sendJoin = () => clientSend({ t: 'join', from: id });
+    const sendJoin = () => clientSend({ t: 'join', from: id, name: nick });
     mp.cli = mqtt.connect(MQTT_URL, { clientId: 'client-' + id, clean: true, reconnectPeriod: 2000 });
     mp.cli.on('connect', () => {
       mp.cli.subscribe(mp.base + '/h2c');
@@ -253,7 +259,7 @@
       if (existing) { hostSend({ t: 'welcome', to: id, key: id, slot: existing.slot, ci: existing.ci }); return; }
       if (status !== 'lobby' || players.length >= PAL.length) { hostSend({ t: 'full', to: id }); return; }
       const slot = players.length + 1;
-      players.push({ key: id, slot, ci: slot - 1, hp: MAX_HP, alive: true });
+      players.push({ key: id, slot, name: cleanNick(d.name), ci: slot - 1, hp: MAX_HP, alive: true });
       hostSend({ t: 'welcome', to: id, key: id, slot, ci: slot - 1 });
       broadcastLobby();
     } else if (d.t === 'leave') {
@@ -312,9 +318,10 @@
   }
 
   function showResult() {
-    const name = p => '玩家' + p.slot + '（' + PAL_NAME[p.ci] + '色）';
+    const name = p => pname(p) + '（' + PAL_NAME[p.ci] + '色）';
     const w = players.find(p => p.key === winner);
     menu.style.display = 'flex';
+    $('nickArea').style.display = 'none';
     $('hostArea').style.display = 'none';
     $('joinArea').style.display = 'none';
     $('result').innerHTML = '<h1>本回合結束</h1><p>' + (w ? name(w) + ' 獲勝！' : '平手') + '</p>' +
@@ -362,7 +369,7 @@
       const box = $('aimbox');
       if (t) {
         box.style.visibility = 'visible';
-        box.innerHTML = '玩家' + t.slot + '（' + PAL_NAME[t.ci] + '色）<br>' +
+        box.innerHTML = pname(t) + '（' + PAL_NAME[t.ci] + '色）<br>' +
           (t.alive ? '血量 <b>' + t.hp + '</b> / ' + MAX_HP : '<b>已淘汰</b>');
       } else {
         box.style.visibility = 'hidden';

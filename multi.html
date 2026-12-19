@@ -27,7 +27,6 @@
 <div id="idbar"></div>
 <canvas id="fx"></canvas>
 <div id="flash"></div>
-<button id="mpNext" style="display:none;position:fixed;left:12px;bottom:14px;z-index:5;padding:10px 14px;font-size:16px;">換人（下一位拿起手機）</button>
 <div id="hud">
   <div class="box">我的血量 <b id="myhp">10</b> / 10<br><span id="status"></span></div>
   <div class="box" id="aimbox" style="visibility:hidden">—</div>
@@ -36,7 +35,6 @@
   <h1>對戰射擊遊戲</h1>
   <div id="hostArea"><button class="big" id="mpHost">建立房間</button></div>
   <div id="joinArea"><input id="roomCode" maxlength="4" inputmode="numeric" placeholder="房間代碼"> <button class="big" id="mpJoin">加入房間</button></div>
-  <div id="localArea"><button class="big" id="mpLocal">同一台手機輪流對戰（不需連線）</button></div>
   <div id="lobby"></div>
   <button class="big" id="mpStart" style="display:none">開始對戰</button>
   <div id="result"></div>
@@ -59,7 +57,7 @@
   const PAL_NAME = ['綠', '藍', '黃', '粉紅', '青', '橘'];
   const colorCss = ci => 'rgb(' + PAL[ci].join(',') + ')';
 
-  const BUILD = 'v5';
+  const BUILD = 'v4';
   // 房間訊息走公開 MQTT 伺服器（不需金鑰、不需 TURN 中繼）
   const MQTT_URL = 'wss://broker.hivemq.com:8884/mqtt';
   const ROOM_PREFIX = 'bugwar-v4/';
@@ -156,7 +154,6 @@
     status = 'lobby'; winner = null;
     $('hostArea').style.display = 'none';
     $('joinArea').style.display = 'none';
-    $('localArea').style.display = 'none';
     setLobby('連線伺服器中…');
     mp.cli = mqtt.connect(MQTT_URL, { clientId: 'host-' + code + '-' + rndId(), clean: true, reconnectPeriod: 2000 });
     mp.cli.on('connect', () => { mp.cli.subscribe(mp.base + '/c2h'); showHostLobby(); });
@@ -183,7 +180,6 @@
     myKey = null;
     $('hostArea').style.display = 'none';
     $('joinArea').style.display = 'none';
-    $('localArea').style.display = 'none';
     setLobby('連線伺服器中…');
     let retry = null, tries = 0;
     const sendJoin = () => clientSend({ t: 'join', from: id });
@@ -217,37 +213,8 @@
     if (mp && mp.role === 'client') clientSend({ t: 'leave', from: mp.id });
   });
 
-  // ===== 本機輪流模式（不需網路）=====
-  function localSetup() {
-    const n = parseInt(prompt('幾位玩家輪流使用這台手機？（2 到 6）', '2'), 10);
-    if (!(n >= 2 && n <= PAL.length)) { setLobby('請輸入 2 到 6 之間的數字'); return; }
-    mp = { role: 'local', code: '本機', base: null, cli: null };
-    players = Array.from({ length: n }, (_, i) => ({ key: 'p' + (i + 1), slot: i + 1, ci: i, hp: MAX_HP, alive: true }));
-    myKey = players[0].key; myCi = players[0].ci;
-    status = 'lobby'; winner = null;
-    $('hostArea').style.display = 'none';
-    $('joinArea').style.display = 'none';
-    $('localArea').style.display = 'none';
-    setLobby('本機輪流（' + n + ' 人）：按「開始對戰」後，把手機交給玩家 1。');
-    $('mpStart').textContent = '開始對戰';
-    $('mpStart').style.display = 'inline-block';
-  }
-
-  // 換人：找下一位還活著的玩家，把手機交給他
-  function nextTurn() {
-    if (status !== 'running' || !mp || mp.role !== 'local') return;
-    const i = players.findIndex(p => p.key === myKey);
-    for (let k = 1; k <= players.length; k++) {
-      const cand = players[(i + k) % players.length];
-      if (cand.alive) { myKey = cand.key; break; }
-    }
-    const me = players.find(p => p.key === myKey);
-    prevHp = me.hp;   // 換人時不要觸發紅色閃爍
-    applyState();
-  }
-
   function hostStart() {
-    if (!mp || (mp.role !== 'host' && mp.role !== 'local')) return;
+    if (!mp || mp.role !== 'host') return;
     if (players.length < 2) { setLobby('至少需要 2 人才能開始'); return; }
     players.forEach(p => { p.hp = MAX_HP; p.alive = true; });
     status = 'running'; winner = null;
@@ -325,11 +292,7 @@
       myCi = me.ci;
       idbar.style.background = colorCss(me.ci);
       $('myhp').textContent = me.hp;
-      const local = mp && mp.role === 'local';
-      $('status').textContent = status === 'running'
-        ? (me.alive ? (local ? '玩家' + me.slot + '（' + PAL_NAME[me.ci] + '色）的回合' : '對戰中') : (local ? '已淘汰，請換人' : '已淘汰，觀戰中'))
-        : '';
-      $('mpNext').style.display = (status === 'running' && local) ? 'block' : 'none';
+      $('status').textContent = status === 'running' ? (me.alive ? '對戰中' : '已淘汰，觀戰中') : '';
     }
     if (status === 'running') {
       menu.style.display = 'none';
@@ -344,11 +307,9 @@
     menu.style.display = 'flex';
     $('hostArea').style.display = 'none';
     $('joinArea').style.display = 'none';
-    $('localArea').style.display = 'none';
     $('result').innerHTML = '<h1>本回合結束</h1><p>' + (w ? name(w) + ' 獲勝！' : '平手') + '</p>' +
       players.map(p => name(p) + '　剩 ' + p.hp + ' 血').join('<br>');
-    $('mpNext').style.display = 'none';
-    if (mp && (mp.role === 'host' || mp.role === 'local')) {
+    if (mp && mp.role === 'host') {
       setLobby('');
       $('mpStart').textContent = '再玩一次';
       $('mpStart').style.display = 'inline-block';
@@ -371,7 +332,7 @@
     const ci = detectColor();
     const t = ci >= 0 ? players.find(p => p.ci === ci && p.key !== myKey && p.alive) : null;
     if (t) {
-      if (mp.role === 'host' || mp.role === 'local') resolveClaim(myKey, t.key);
+      if (mp.role === 'host') resolveClaim('host', t.key);
       else clientSend({ t: 'claim', from: myKey, target: t.key });
     }
   }
@@ -438,12 +399,6 @@
     try { await startCamera(); } catch (e) { return; }
     join(code);
   });
-  $('mpLocal').addEventListener('click', async () => {
-    ensureAudio();
-    try { await startCamera(); } catch (e) { return; }
-    localSetup();
-  });
-  $('mpNext').addEventListener('click', e => { e.stopPropagation(); nextTurn(); });
   $('mpStart').addEventListener('click', () => {
     try { hostStart(); } catch (e) { setLobby('開始失敗：' + e.message); }
   });

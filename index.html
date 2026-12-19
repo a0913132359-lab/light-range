@@ -115,7 +115,7 @@
     if (!base) base = { a: e.alpha, b: e.beta };
     hasGyro = true;
     // 方向依一般手機陀螺儀的定義：向右轉時瞄準往右
-    gyro.yaw = wrap(e.alpha - base.a);
+    gyro.yaw = -wrap(e.alpha - base.a);
     gyro.pitch = -(e.beta - base.b);
   }
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>對戰射擊遊戲</title>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.0/dist/mqtt.min.js"></script>
 <style>
   html,body { margin:0; height:100%; background:#000; overflow:hidden; font-family:"Microsoft JhengHei","PingFang TC",sans-serif; color:#e9fbff; user-select:none; -webkit-user-select:none; touch-action:none; }
   #cam  { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; }
@@ -57,26 +57,14 @@
   const PAL_NAME = ['綠', '藍', '黃', '粉紅', '青', '橘'];
   const colorCss = ci => 'rgb(' + PAL[ci].join(',') + ')';
 
-  // 連線設定：STUN 找位置，TURN（公開免費中繼）在直連失敗時轉送資料
-  const PEER_OPTS = {
-    config: {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'],
-          username: 'openrelayproject', credential: 'openrelayproject' }
-      ]
-    }
-  };
-
-  const BUILD = 'v3';
-  // 讀取目前的 ICE 狀態，方便判斷卡在哪一步
-  function linkInfo(conn) {
-    const pc = conn && conn.peerConnection;
-    return pc ? 'ICE=' + pc.iceConnectionState + '/' + pc.connectionState : '尚未建立 P2P';
-  }
+  const BUILD = 'v4';
+  // 房間訊息走公開 MQTT 伺服器（不需金鑰、不需 TURN 中繼）
+  const MQTT_URL = 'wss://broker.hivemq.com:8884/mqtt';
+  const ROOM_PREFIX = 'bugwar-v4/';
+  const rndId = () => Math.random().toString(36).slice(2, 10);
 
   let W = 0, H = 0, dpr = 1;
-  let peer = null, mp = null;          // mp: { role:'host'|'client', conns:[], hostConn, code }
+  let mp = null;   // mp: { role:'host'|'client', code, base, cli, id, joined }
   let myKey = null, myCi = 0, prevHp = MAX_HP;
   let status = 'lobby', winner = null;
   let players = [];                    // { key, slot, ci, hp, alive }
@@ -152,41 +140,28 @@
   // ===== 網路：房主負責判定與同步 =====
   function setLobby(html) { $('lobby').innerHTML = html; }
 
+  function send(topic, obj) {
+    if (mp && mp.cli && mp.cli.connected) mp.cli.publish(topic, JSON.stringify(obj));
+  }
+  const hostSend = obj => send(mp.base + '/h2c', obj);     // 房主 → 所有玩家
+  const clientSend = obj => send(mp.base + '/c2h', obj);   // 玩家 → 房主
+
   function hostCreate() {
     const code = String(1000 + Math.floor(Math.random() * 9000));
-    peer = new Peer('bugwar' + code, PEER_OPTS);
-    mp = { role: 'host', conns: [], code };
+    mp = { role: 'host', code, base: ROOM_PREFIX + code, cli: null };
     myKey = 'host'; myCi = 0;
     players = [{ key: 'host', slot: 1, ci: 0, hp: MAX_HP, alive: true }];
     status = 'lobby'; winner = null;
     $('hostArea').style.display = 'none';
     $('joinArea').style.display = 'none';
-    peer.on('open', () => showHostLobby());
-    peer.on('error', e => setLobby('連線失敗（' + e.type + '），請重新整理再試 [' + BUILD + ']'));
-    peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
-    peer.on('connection', conn => {
-      conn.on('error', e => console.warn('房主端連線錯誤', e && e.type));
-      const add = () => {
-        if (status !== 'lobby' || players.length >= PAL.length) {
-          conn.send({ t: 'full' });
-          setTimeout(() => conn.close(), 300);
-          return;
-        }
-        const slot = players.length + 1;
-        players.push({ key: conn.peer, slot, ci: slot - 1, hp: MAX_HP, alive: true });
-        mp.conns.push(conn);
-        conn.send({ t: 'welcome', key: conn.peer, slot, ci: slot - 1 });
-        broadcastLobby();
-      };
-      if (conn.open) add(); else conn.on('open', add);
-      conn.on('data', d => onHostMsg(conn.peer, d));
-      conn.on('close', () => {
-        mp.conns = mp.conns.filter(c => c !== conn);
-        const p = players.find(x => x.key === conn.peer);
-        if (status === 'lobby') { players = players.filter(x => x.key !== conn.peer); broadcastLobby(); }
-        else if (p) { p.alive = false; checkWin(); broadcastState(); applyState(); }
-      });
+    setLobby('連線伺服器中…');
+    mp.cli = mqtt.connect(MQTT_URL, { clientId: 'host-' + code + '-' + rndId(), clean: true, reconnectPeriod: 2000 });
+    mp.cli.on('connect', () => { mp.cli.subscribe(mp.base + '/c2h'); showHostLobby(); });
+    mp.cli.on('message', (topic, buf) => {
+      let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; }
+      onHostMsg(d);
     });
+    mp.cli.on('error', e => setLobby('連線伺服器失敗（' + (e && e.message) + '）[' + BUILD + ']'));
   }
 
   function showHostLobby() {
@@ -195,31 +170,48 @@
     $('mpStart').style.display = 'inline-block';
   }
   function broadcastLobby() {
-    mp.conns.forEach(c => c.send({ t: 'lobby', n: players.length }));
+    hostSend({ t: 'lobby', n: players.length });
     showHostLobby();
   }
 
   function join(code) {
-    peer = new Peer(PEER_OPTS);
-    mp = { role: 'client', conns: [], hostConn: null, code };
+    const id = 'c-' + rndId();
+    mp = { role: 'client', code, base: ROOM_PREFIX + code, cli: null, id, joined: false };
+    myKey = null;
     $('hostArea').style.display = 'none';
     $('joinArea').style.display = 'none';
-    setLobby('連線信令伺服器中…');
-    peer.on('error', e => setLobby('加入失敗（' + e.type + '）[' + BUILD + ']'));
-    peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
-    peer.on('open', () => {
-      setLobby('已連上信令伺服器，正在連線房主…');
-      const conn = peer.connect('bugwar' + code, { reliable: true });
-      mp.hostConn = conn; mp.conns = [conn];
-      const timer = setTimeout(() => {
-        if (!conn.open) setLobby('連線失敗（' + linkInfo(conn) + '）。請確認房間代碼，並重新整理後再加入 [' + BUILD + ']');
-      }, 12000);
-      conn.on('open', () => { clearTimeout(timer); setLobby('已送出加入要求，等待房主…'); });
-      conn.on('data', onClientMsg);
-      conn.on('error', e => { clearTimeout(timer); setLobby('連線錯誤（' + (e && e.type) + '）：' + linkInfo(conn) + '。請重新整理後再加入 [' + BUILD + ']'); });
-      conn.on('close', () => setLobby('與房主斷線，請重新整理後再加入'));
+    setLobby('連線伺服器中…');
+    let retry = null, tries = 0;
+    const sendJoin = () => clientSend({ t: 'join', from: id });
+    mp.cli = mqtt.connect(MQTT_URL, { clientId: 'client-' + id, clean: true, reconnectPeriod: 2000 });
+    mp.cli.on('connect', () => {
+      mp.cli.subscribe(mp.base + '/h2c');
+      if (retry) return;
+      setLobby('已連上伺服器，送出加入要求…');
+      // 房主可能還沒準備好，每 2 秒重送一次，最多 8 次
+      retry = setInterval(() => {
+        if (mp.joined) { clearInterval(retry); return; }
+        if (++tries > 8) {
+          clearInterval(retry);
+          setLobby('加入失敗：房主沒有回應，請確認房間代碼後重新整理再試 [' + BUILD + ']');
+          return;
+        }
+        sendJoin();
+      }, 2000);
+      sendJoin();
     });
+    mp.cli.on('message', (topic, buf) => {
+      let d; try { d = JSON.parse(buf.toString()); } catch (e) { return; }
+      if (d.to && d.to !== id) return;   // 只處理發給自己的，或全體廣播
+      onClientMsg(d);
+    });
+    mp.cli.on('error', e => setLobby('連線伺服器失敗（' + (e && e.message) + '）[' + BUILD + ']'));
   }
+
+  // 玩家離開頁面時通知房主（盡力而為）
+  window.addEventListener('pagehide', () => {
+    if (mp && mp.role === 'client') clientSend({ t: 'leave', from: mp.id });
+  });
 
   function hostStart() {
     if (!mp || mp.role !== 'host') return;
@@ -232,7 +224,7 @@
   }
 
   function broadcastState() {
-    mp.conns.forEach(c => c.send({ t: 'state', status, winner, players }));
+    hostSend({ t: 'state', status, winner, players });
   }
 
   function checkWin() {
@@ -243,8 +235,23 @@
     }
   }
 
-  function onHostMsg(key, d) {
-    if (d && d.t === 'claim') resolveClaim(key, d.target);
+  function onHostMsg(d) {
+    if (!d || !d.from) return;
+    if (d.t === 'join') {
+      const id = d.from;
+      const existing = players.find(p => p.key === id);
+      if (existing) { hostSend({ t: 'welcome', to: id, key: id, slot: existing.slot, ci: existing.ci }); return; }
+      if (status !== 'lobby' || players.length >= PAL.length) { hostSend({ t: 'full', to: id }); return; }
+      const slot = players.length + 1;
+      players.push({ key: id, slot, ci: slot - 1, hp: MAX_HP, alive: true });
+      hostSend({ t: 'welcome', to: id, key: id, slot, ci: slot - 1 });
+      broadcastLobby();
+    } else if (d.t === 'leave') {
+      if (status === 'lobby') { players = players.filter(x => x.key !== d.from); broadcastLobby(); }
+      else { const p = players.find(x => x.key === d.from); if (p) { p.alive = false; checkWin(); broadcastState(); applyState(); } }
+    } else if (d.t === 'claim') {
+      resolveClaim(d.from, d.target);
+    }
   }
 
   // 房主判定：射手與目標都還活著，目標扣 1 血
@@ -263,11 +270,12 @@
   function onClientMsg(d) {
     if (!d) return;
     if (d.t === 'welcome') {
-      myKey = d.key; myCi = d.ci;
+      mp.joined = true; myKey = d.key; myCi = d.ci;
       setLobby('已加入（玩家' + d.slot + '，' + PAL_NAME[d.ci] + '色），等待房主開始…');
     } else if (d.t === 'lobby') {
       setLobby('目前 ' + d.n + ' 人，等待房主開始…');
     } else if (d.t === 'full') {
+      mp.joined = true;
       setLobby('房間已滿或已開始，無法加入');
     } else if (d.t === 'state') {
       status = d.status; winner = d.winner; players = d.players;
@@ -325,7 +333,7 @@
     const t = ci >= 0 ? players.find(p => p.ci === ci && p.key !== myKey && p.alive) : null;
     if (t) {
       if (mp.role === 'host') resolveClaim('host', t.key);
-      else if (mp.hostConn) mp.hostConn.send({ t: 'claim', target: t.key });
+      else clientSend({ t: 'claim', from: myKey, target: t.key });
     }
   }
 

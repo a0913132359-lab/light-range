@@ -58,7 +58,7 @@
   const PAL_NAME = ['綠', '藍', '黃', '粉紅', '青', '橘'];
   const colorCss = ci => 'rgb(' + PAL[ci].join(',') + ')';
 
-  const BUILD = 'v16';
+  const BUILD = 'v17';
   // 房間訊息走公開 MQTT 伺服器（不需金鑰、不需 TURN 中繼）
   const MQTT_URL = 'wss://broker.hivemq.com:8884/mqtt';
   const ROOM_PREFIX = 'bugwar-v4/';
@@ -136,7 +136,7 @@
     if (!ptrs.has(e.pointerId)) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (ptrs.size === 2 && pinchBase) {
-      zoom = Math.min(3, Math.max(1, zoomBase * ptrDist() / pinchBase));
+      zoom = Math.min(3, Math.max(0.5, zoomBase * ptrDist() / pinchBase));
       applyCamTransform();
     }
   });

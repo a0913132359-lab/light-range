@@ -220,19 +220,6 @@
     $('time').textContent = Math.max(0, Math.ceil(timeLeft));
   }
 
-  function drawCrosshair(cx, cy) {
-    const L = 7 * dpr;                 // 十字的半長度
-    ctx.save();
-    ctx.strokeStyle = '#ff2d2d';
-    ctx.lineWidth = 2 * dpr;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - L, cy); ctx.lineTo(cx + L, cy);
-    ctx.moveTo(cx, cy - L); ctx.lineTo(cx, cy + L);
-    ctx.stroke();
-    ctx.restore();
-  }
-
   function drawBug(t, p) {
     const im = t.bug;
     if (!im.complete || !im.naturalWidth) return;
@@ -311,7 +298,6 @@
       drawBug(t, p);
       if (Math.hypot(p.x - cx, p.y - cy) < (TARGET_R + AIM_R) * dpr) aimed = true;
     });
-    drawCrosshair(cx, cy);
     drawHand(now, cx, cy);
 
     sparks.forEach(s => { s.x += s.vx; s.y += s.vy; s.vx *= .92; s.vy *= .92; s.life -= .03; });

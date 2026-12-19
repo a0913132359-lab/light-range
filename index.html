@@ -325,14 +325,19 @@
   let actx = null, musicGain = null, musicTimer = null, nextT = 0, stepN = 0;
   const STEP = 0.2;                       // 八分音符 0.2 秒（約 150 BPM）
   const BASS = [55, 55, 65.4, 55, 73.4, 55, 65.4, 49];
+  let outBus = null, recDest = null;   // 聲音總線：喇叭 + 錄影用的聲音軌道
   function ensureAudio() {
     if (!actx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       actx = new AC();
+      outBus = actx.createGain();
+      outBus.connect(actx.destination);
+      recDest = actx.createMediaStreamDestination();
+      outBus.connect(recDest);
       musicGain = actx.createGain();
       musicGain.gain.value = 0.75;
-      musicGain.connect(actx.destination);
+      musicGain.connect(outBus);
     }
     if (actx.state === 'suspended') actx.resume();
     return actx;
@@ -395,24 +400,24 @@
     const ns = actx.createBufferSource(); ns.buffer = buf;
     const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1100;
     const ng = actx.createGain(); ng.gain.value = 1.0;
-    ns.connect(hp); hp.connect(ng); ng.connect(actx.destination);
+    ns.connect(hp); hp.connect(ng); ng.connect(outBus);
     // 回聲（靶場的迴響）
     const dl = actx.createDelay(); dl.delayTime.value = 0.12;
     const fb = actx.createGain(); fb.gain.value = 0.3;
     const ec = actx.createGain(); ec.gain.value = 0.35;
-    ng.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(ec); ec.connect(actx.destination);
+    ng.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(ec); ec.connect(outBus);
     // 尖銳的爆裂點
     const ck = actx.createOscillator(), ckg = actx.createGain();
     ck.type = 'square'; ck.frequency.setValueAtTime(2600, t);
     ckg.gain.setValueAtTime(0.5, t); ckg.gain.exponentialRampToValueAtTime(0.001, t + 0.02);
-    ck.connect(ckg); ckg.connect(actx.destination); ck.start(t); ck.stop(t + 0.03);
+    ck.connect(ckg); ckg.connect(outBus); ck.start(t); ck.stop(t + 0.03);
     ns.start(t);
     // 低頻重擊（槍身的震動感）
     const o = actx.createOscillator(), g = actx.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(180, t);
     o.frequency.exponentialRampToValueAtTime(45, t + 0.3);
     g.gain.setValueAtTime(1.0, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-    o.connect(g); g.connect(actx.destination);
+    o.connect(g); g.connect(outBus);
     o.start(t); o.stop(t + 0.4);
   }
   function sfxHit() {
@@ -421,7 +426,7 @@
     o.type = 'triangle'; o.frequency.setValueAtTime(400, t);
     o.frequency.exponentialRampToValueAtTime(1600, t + 0.15);
     g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
-    o.connect(g); g.connect(actx.destination);
+    o.connect(g); g.connect(outBus);
     o.start(t); o.stop(t + 0.3);
   }
 
@@ -466,7 +471,10 @@
     if (recorder) { stopRecord(); return; }
     if (!window.MediaRecorder) { alert('這個瀏覽器不支援錄影'); return; }
     const type = MediaRecorder.isTypeSupported('video/webm') ? 'video/webm' : '';
-    recorder = new MediaRecorder(comp.captureStream(30), type ? { mimeType: type } : undefined);
+    ensureAudio();
+    const vs = comp.captureStream(30);
+    if (recDest) recDest.stream.getAudioTracks().forEach(t => vs.addTrack(t));
+    recorder = new MediaRecorder(vs, type ? { mimeType: type } : undefined);
     recChunks = [];
     recorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
     recorder.onstop = () => saveBlob(new Blob(recChunks, { type: 'video/webm' }), '蟲蟲危機_' + Date.now() + '.webm');

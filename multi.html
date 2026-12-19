@@ -34,6 +34,7 @@
 <div id="menu">
   <h1>對戰射擊遊戲</h1>
   <div id="hostArea"><button class="big" id="mpHost">建立房間</button></div>
+  <div id="camArea"><button class="big" id="flipCam">切換鏡頭：後鏡頭（對敵人用）</button></div>
   <div id="joinArea"><input id="roomCode" maxlength="4" inputmode="numeric" placeholder="房間代碼"> <button class="big" id="mpJoin">加入房間</button></div>
   <div id="lobby"></div>
   <button class="big" id="mpStart" style="display:none">開始對戰</button>
@@ -57,7 +58,7 @@
   const PAL_NAME = ['綠', '藍', '黃', '粉紅', '青', '橘'];
   const colorCss = ci => 'rgb(' + PAL[ci].join(',') + ')';
 
-  const BUILD = 'v4';
+  const BUILD = 'v6';
   // 房間訊息走公開 MQTT 伺服器（不需金鑰、不需 TURN 中繼）
   const MQTT_URL = 'wss://broker.hivemq.com:8884/mqtt';
   const ROOM_PREFIX = 'bugwar-v4/';
@@ -82,21 +83,26 @@
   resize();
 
   // ===== 鏡頭 =====
+  let camFacing = 'environment';   // 'environment' = 後鏡頭（對著敵人），'user' = 前鏡頭
   async function startCamera() {
+    if (cam.srcObject) cam.srcObject.getTracks().forEach(t => t.stop());
+    let stream;
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-      cam.srcObject = s;
-      await cam.play();
+      // 先強制指定鏡頭，手機不能偷換成前鏡頭
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: camFacing } }, audio: false });
     } catch (e) {
-      setLobby('無法開啟鏡頭，多人對戰需要鏡頭權限，請用 https 網址開啟並允許');
-      throw e;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camFacing }, audio: false });
+      } catch (e2) {
+        setLobby('無法開啟鏡頭，多人對戰需要鏡頭權限，請用 https 網址開啟並允許');
+        throw e2;
+      }
     }
+    cam.srcObject = stream;
+    cam.style.transform = camFacing === 'user' ? 'scaleX(-1)' : 'none';   // 前鏡頭畫面鏡像，後鏡頭不翻轉
+    await cam.play();
   }
 
-  // ===== 偵測鏡頭中央看到哪一種識別色 =====
-  const dc = document.createElement('canvas');
-  dc.width = 64; dc.height = 48;
-  const dctx = dc.getContext('2d', { willReadFrequently: true });
   function detectColor() {
     if (!cam.videoWidth) return -1;
     dctx.drawImage(cam, 0, 0, 64, 48);
@@ -387,6 +393,11 @@
   requestAnimationFrame(frame);
 
   // ===== 按鈕 =====
+  $('flipCam').addEventListener('click', async () => {
+    camFacing = camFacing === 'environment' ? 'user' : 'environment';
+    $('flipCam').textContent = '切換鏡頭：' + (camFacing === 'environment' ? '後鏡頭（對敵人用）' : '前鏡頭（測試用）');
+    try { await startCamera(); } catch (e) {}
+  });
   $('mpHost').addEventListener('click', async () => {
     ensureAudio();
     try { await startCamera(); } catch (e) { return; }

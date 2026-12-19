@@ -55,7 +55,8 @@
   const TARGET_R = 46;        // 目標半徑（CSS px）
   const AIM_R = 52;           // 準心判定半徑（CSS px）
   const SPAWN_MS = 1200;
-  const FOV_H = 100;           // 水平視角（度），用來換算角度與螢幕像素
+  const FOV_H = 100;
+  const YAW_GAIN = 2;         // 左右靈敏度倍率           // 水平視角（度），用來換算角度與螢幕像素
   const SPREAD_YAW = 35;      // 目標出現的左右範圍（度）
   const SPREAD_PITCH = 18;    // 目標出現的上下範圍（度）
 
@@ -141,7 +142,7 @@
 
   // 世界角度 → 螢幕座標
   function toScreen(t) {
-    const dy = wrap(t.yaw - aimYaw());
+    const dy = wrap(t.yaw - aimYaw()) * YAW_GAIN;
     const dp = t.pitch - aimPitch();
     return { x: W / 2 + dy * ppd, y: H / 2 - dp * ppd };
   }

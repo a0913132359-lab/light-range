@@ -57,7 +57,7 @@
   const MAX_TARGETS = 3;
   // 寫實昆蟲圖（assets 資料夾，透明背景 PNG）與偏好出現的區域
   const BUG_ZONE = { cockroach: 'bottom', ant: 'bottom', mosquito: 'top', fly: 'middle', spider: 'middle' };
-  const BUG_SCALE = { cockroach: 1.2, ant: 0.5, mosquito: 0.65, fly: 0.75, spider: 1.6 };   // 依真實體型比例
+  const BUG_SCALE = { cockroach: 1.2, ant: 0.5, mosquito: 0.65, fly: 0.5, spider: 2.2 };   // 依真實體型比例
   const BUG_IMGS = ['cockroach', 'ant', 'mosquito', 'fly', 'spider'].map(n => {
     const im = new Image(); im.src = 'assets/' + n + '.png'; im.zone = BUG_ZONE[n]; im.scale = BUG_SCALE[n]; return im;
   });
@@ -246,7 +246,7 @@
   function drawHand(now, cx, cy) {
     const ready = HAND_READY, strike = HAND_STRIKE;
     if (!ready.complete || !ready.naturalWidth) return;
-    const hw = Math.min(W, H) * 0.8;                        // 手的寬度：約螢幕寬的八成
+    const hw = Math.min(W, H) * 0.95;                       // 手的寬度：約螢幕寬的九成五
     const hh = hw * ready.naturalHeight / ready.naturalWidth;
     const m = hw * 0.02;
     const restX = W - hw - m, restY = H - hh - m;            // 預備位置：右下角，留一點邊界
@@ -259,7 +259,7 @@
         const aimX = cx - hw * 0.45, aimY = cy - hh * 0.35;   // 揮到準星附近，手仍在畫面內
         x = restX + (aimX - restX) * k;
         y = restY + (aimY - restY) * k;
-        mix = Math.max(0, 1 - Math.abs(p - .5) * 4);          // 預備→揮擊→預備，淡入淡出切換
+        mix = (p > .35 && p < .65) ? 1 : 0;                      // 揮擊的瞬間直接換圖，不疊圖
       }
     }
     x = Math.min(Math.max(x, 0), W - hw);
@@ -331,7 +331,7 @@
       if (!AC) return null;
       actx = new AC();
       musicGain = actx.createGain();
-      musicGain.gain.value = 0.5;
+      musicGain.gain.value = 0.75;
       musicGain.connect(actx.destination);
     }
     if (actx.state === 'suspended') actx.resume();

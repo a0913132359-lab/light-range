@@ -52,13 +52,13 @@
   const $ = id => document.getElementById(id);
 
   const MAX_HP = 10;          // 每人血量，被打中 10 次淘汰
-  const FIRE_GAP = 350;       // 射擊間隔（毫秒）
+  const FIRE_GAP = 0;         // 射擊間隔（毫秒）：0 = 不限制射速
   // 每台手機畫面的識別色（房主 = 綠色，之後依加入順序）
   const PAL = [[0, 255, 102], [30, 107, 255], [255, 230, 0], [255, 43, 214], [0, 229, 255], [255, 138, 0]];
   const PAL_NAME = ['綠', '藍', '黃', '粉紅', '青', '橘'];
   const colorCss = ci => 'rgb(' + PAL[ci].join(',') + ')';
 
-  const BUILD = 'v15';
+  const BUILD = 'v16';
   // 房間訊息走公開 MQTT 伺服器（不需金鑰、不需 TURN 中繼）
   const MQTT_URL = 'wss://broker.hivemq.com:8884/mqtt';
   const ROOM_PREFIX = 'bugwar-v4/';

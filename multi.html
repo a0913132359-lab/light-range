@@ -365,7 +365,11 @@
     try { await startCamera(); } catch (e) { return; }
     join(code);
   });
-  $('mpStart').addEventListener('click', hostStart);
+  $('mpStart').addEventListener('click', () => {
+    try { hostStart(); } catch (e) { setLobby('開始失敗：' + e.message); }
+  });
+  // 若發生程式錯誤，把錯誤顯示在畫面上，方便回報
+  window.addEventListener('error', e => { setLobby('程式錯誤：' + e.message); menu.style.display = 'flex'; });
 })();
 </script>
 </body>

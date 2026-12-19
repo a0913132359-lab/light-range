@@ -133,11 +133,23 @@
   }
 
   // 目標用「世界角度」存放，所以會固定在空間中
+  // 目標生成位置：四個對角為主，偶爾出現在中間附近，離準星都保留一點距離
+  const SPAWN_MIN_YAW = 20, SPAWN_MIN_PITCH = 12;   // 對角位置的最小偏移（度）
+  const CENTER_CHANCE = 0.2;                        // 中間附近出現的機率
   function spawnTarget(now) {
     if (targets.length >= MAX_TARGETS) return;
+    const sy = Math.random() < .5 ? -1 : 1, sp = Math.random() < .5 ? -1 : 1;
+    let dy, dp;
+    if (Math.random() < CENTER_CHANCE) {
+      dy = sy * (8 + Math.random() * 6);
+      dp = sp * (4 + Math.random() * 4);
+    } else {
+      dy = sy * (SPAWN_MIN_YAW + Math.random() * (SPREAD_YAW - SPAWN_MIN_YAW));
+      dp = sp * (SPAWN_MIN_PITCH + Math.random() * (SPREAD_PITCH - SPAWN_MIN_PITCH));
+    }
     targets.push({
-      yaw: aimYaw() + (Math.random() * 2 - 1) * SPREAD_YAW,
-      pitch: aimPitch() + (Math.random() * 2 - 1) * SPREAD_PITCH,
+      yaw: aimYaw() + dy,
+      pitch: aimPitch() + dp,
       born: now,
       life: 3500 + Math.random() * 1500,
       hue: [190, 280, 140][Math.floor(Math.random() * 3)],

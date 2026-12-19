@@ -116,7 +116,7 @@
     hasGyro = true;
     // 方向依一般手機陀螺儀的定義：向右轉時瞄準往右
     gyro.yaw = wrap(e.alpha - base.a);
-    gyro.pitch = (e.beta - base.b);
+    gyro.pitch = -(e.beta - base.b);
   }
 
   function recalibrate() {

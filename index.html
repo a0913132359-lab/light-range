@@ -11,7 +11,6 @@
   #hud { position:fixed; top:0; left:0; right:0; padding:12px 16px; display:flex; justify-content:space-between; align-items:flex-start; z-index:2; pointer-events:none; text-shadow:0 0 8px #00e5ff; }
   .stat { font-size:14px; line-height:1.5; background:rgba(0,20,40,.45); padding:6px 10px; border:1px solid #00e5ff55; border-radius:8px; }
   .stat b { font-size:22px; color:#00f0ff; }
-  #recal { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); z-index:2; font-size:14px; padding:8px 18px; border-radius:20px; border:1px solid #00f0ff; background:rgba(0,20,40,.55); color:#e9fbff; pointer-events:auto; display:none; }
   #tools { position:fixed; bottom:18px; left:14px; z-index:2; display:flex; gap:8px; }
   .tool { font-size:13px; padding:7px 12px; border-radius:16px; border:1px solid #00f0ff; background:rgba(0,20,40,.55); color:#e9fbff; pointer-events:auto; }
   #menu { position:fixed; inset:0; z-index:3; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(3,6,14,.8); gap:14px; text-align:center; padding:20px; }
@@ -33,7 +32,6 @@
   <div class="stat">分數 <b id="score">0</b><br>命中 <b id="hits">0</b> / 射擊 <b id="shots">0</b></div>
   <div class="stat">時間 <b id="time">60</b> 秒<br>命中率 <b id="acc">--</b></div>
 </div>
-<button id="recal">校正準心</button>
 <div id="tools"><button class="tool" id="snap">📷 拍照</button><button class="tool" id="rec">🎬 錄影</button></div>
 
 <div id="menu">
@@ -50,7 +48,6 @@
   const ctx = fx.getContext('2d');
   const menu = document.getElementById('menu');
   const flash = document.getElementById('flash');
-  const recal = document.getElementById('recal');
   const $ = id => document.getElementById(id);
 
   const DURATION = 60;        // 秒
@@ -127,14 +124,6 @@
     // 方向依一般手機陀螺儀的定義：向右轉時瞄準往右
     gyro.yaw = -wrap(e.alpha - base.a);
     gyro.pitch = (e.beta - base.b);
-  }
-
-  function recalibrate() {
-    base = null;
-    drag = { yaw: 0, pitch: 0 };
-    gyro = { yaw: 0, pitch: 0 };
-    targets = [];
-    recal.style.display = 'none';
   }
 
   // 目標用「世界角度」存放，所以會固定在空間中
@@ -425,7 +414,6 @@
     targets = []; sparks = []; lastSpawn = 0; lastTick = 0;
     running = true;
     menu.style.display = 'none';
-    recal.style.display = 'block';
     startMusic();
     updateHud();
   }
@@ -487,7 +475,6 @@
     stopMusic();
     stopRecord();
     running = false;
-    recal.style.display = 'none';
     const acc = shots ? Math.round(hits / shots * 100) : 0;
     menu.innerHTML =
       '<h1>本回合結束</h1>' +
@@ -516,8 +503,6 @@
     if (press && !press.moved) shoot();
     press = null;
   });
-
-  recal.addEventListener('click', e => { e.stopPropagation(); recalibrate(); });
 
   $('start').addEventListener('click', async () => {
     ensureAudio();

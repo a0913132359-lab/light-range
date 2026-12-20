@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>閃爍測試</title>
+<style>
+  html,body { margin:0; height:100%; background:#000; color:#e9fbff; font-family:"Microsoft JhengHei","PingFang TC",sans-serif; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; }
+  #menu { position:fixed; inset:0; z-index:5; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:20px; text-align:center; background:#000; }
+  button { font-size:18px; padding:12px 22px; border-radius:24px; border:1px solid #00e5ff; background:#002030; color:#e9fbff; }
+  select { font-size:18px; padding:8px; background:#001428; color:#e9fbff; border:1px solid #00e5ff; border-radius:10px; }
+  #send { position:fixed; inset:0; z-index:4; background:#000; display:none; }
+  #send.on { background:#fff; }
+  #det { position:fixed; inset:0; z-index:1; display:none; }
+  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; }
+  #plot { position:fixed; left:0; right:0; bottom:70px; height:90px; width:100%; z-index:2; background:rgba(0,0,0,.4); }
+  #info { position:fixed; left:0; right:0; top:0; padding:12px; font-size:18px; line-height:1.6; background:rgba(0,0,0,.55); z-index:3; }
+  #stop { position:fixed; left:50%; transform:translateX(-50%); bottom:12px; z-index:6; display:none; }
+</style>
+</head>
+<body>
+<div id="menu">
+  <h2>閃爍測試</h2>
+  <div>發射頻率：<select id="freq"><option value="2">2 Hz</option><option value="4" selected>4 Hz</option><option value="6">6 Hz</option></select></div>
+  <button id="bSend">發射（閃爍）</button>
+  <button id="bDet">偵測（開鏡頭）</button>
+  <div id="menuMsg" style="font-size:14px;color:#9fd;max-width:320px"></div>
+</div>
+<div id="send"></div>
+<div id="det">
+  <video id="cam" playsinline muted></video>
+  <canvas id="plot"></canvas>
+  <div id="info">等待畫面…</div>
+</div>
+<button id="stop">返回</button>
+<canvas id="small" width="32" height="24" style="display:none"></canvas>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const AMP = 8;            // 亮度起伏門檻（0–255）
+  const WIN = 2000;         // 分析視窗（毫秒）
+  const CANDS = [2, 4, 6];  // 可能的發射頻率（Hz）
+
+  const send = $('send'), det = $('det'), stopBtn = $('stop'), menu = $('menu');
+  const sc = $('small').getContext('2d', { willReadFrequently: true });
+  let stream = null, buf = [], rafId = null;
+
+  function goMenu() {
+    cancelAnimationFrame(rafId);
+    send.style.display = 'none';
+    det.style.display = 'none';
+    stopBtn.style.display = 'none';
+    menu.style.display = 'flex';
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  }
+  stopBtn.onclick = goMenu;
+
+  // ===== 發射：整個螢幕在白與黑之間閃爍 =====
+  $('bSend').onclick = () => {
+    menu.style.display = 'none';
+    send.style.display = 'block';
+    stopBtn.style.display = 'block';
+    const period = 1000 / Number($('freq').value);
+    const st = performance.now();
+    const tick = () => {
+      const on = ((performance.now() - st) % period) < period / 2;
+      send.classList.toggle('on', on);
+      rafId = requestAnimationFrame(tick);
+    };
+    tick();
+  };
+
+  // ===== 偵測：鏡頭取整個畫面的平均亮度，算起伏幅度與頻率 =====
+  async function startCam() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    } catch (e) {
+      $('menuMsg').textContent = '無法開啟鏡頭，請用 https 網址並允許鏡頭權限';
+      return false;
+    }
+    const v = $('cam');
+    v.srcObject = stream;
+    await v.play();
+    return true;
+  }
+
+  $('bDet').onclick = async () => {
+    if (!(await startCam())) return;
+    menu.style.display = 'none';
+    det.style.display = 'block';
+    stopBtn.style.display = 'block';
+    buf = [];
+    detLoop();
+  };
+
+  function detLoop() {
+    rafId = requestAnimationFrame(detLoop);
+    const v = $('cam');
+    if (!v.videoWidth) return;
+    sc.drawImage(v, 0, 0, 32, 24);
+    const d = sc.getImageData(0, 0, 32, 24).data;
+    let s = 0;
+    for (let i = 0; i < d.length; i += 4) s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const lum = s / (d.length / 4);
+    const now = performance.now();
+    buf.push({ t: now, v: lum });
+    while (buf.length && now - buf[0].t > WIN) buf.shift();
+    analyze(now);
+    drawPlot(now);
+  }
+
+  function analyze(now) {
+    const info = $('info');
+    if (buf.length < 2 || now - buf[0].t < 1500) { info.textContent = '收集資料中…'; return; }
+    const vals = buf.map(b => b.v);
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const amp = Math.max(...vals) - Math.min(...vals);
+    let cross = 0, prev = null;
+    for (const x of vals) {
+      const sg = x > mean;
+      if (prev !== null && sg !== prev) cross++;
+      prev = sg;
+    }
+    const span = (buf[buf.length - 1].t - buf[0].t) / 1000;
+    const f = cross / 2 / span;
+    let hit = null;
+    if (amp >= AMP) for (const c of CANDS) if (Math.abs(f - c) < 0.6) hit = c;
+    info.innerHTML = '亮度起伏 <b>' + amp.toFixed(1) + '</b>（門檻 ' + AMP + '）　頻率 <b>' + f.toFixed(1) + ' Hz</b><br>判定：<b>' +
+      (hit ? '偵測到 ' + hit + ' Hz 信號 ✓' : '無信號') + '</b>';
+  }
+
+  function drawPlot(now) {
+    const c = $('plot');
+    c.width = c.clientWidth;
+    c.height = c.clientHeight;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    if (buf.length < 2) return;
+    const vals = buf.map(b => b.v);
+    const mn = Math.min(...vals), mx = Math.max(...vals), r = Math.max(mx - mn, 1);
+    g.strokeStyle = '#00f0ff';
+    g.lineWidth = 2;
+    g.beginPath();
+    buf.forEach((b, i) => {
+      const x = (b.t - (now - WIN)) / WIN * c.width;
+      const y = c.height - ((b.v - mn) / r) * (c.height - 4) - 2;
+      if (i) g.lineTo(x, y); else g.moveTo(x, y);
+    });
+    g.stroke();
+  }
+})();
+</script>
+</body>
+</html>

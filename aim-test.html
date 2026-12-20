@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>人形瞄準測試</title>
+<style>
+  html,body { margin:0; height:100%; background:#000; color:#e9fbff; font-family:"Microsoft JhengHei","PingFang TC",sans-serif; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; }
+  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; }
+  #ov { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; }
+  #info { position:fixed; left:0; right:0; top:0; padding:12px; font-size:17px; line-height:1.6; background:rgba(0,0,0,.55); }
+  #fire { position:fixed; left:50%; transform:translateX(-50%); bottom:24px; font-size:20px; padding:16px 40px; border-radius:30px; border:1px solid #00e5ff; background:#002030; color:#e9fbff; }
+  #start { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:#000; z-index:5; text-align:center; padding:20px; }
+  #start button { font-size:20px; padding:14px 26px; border-radius:26px; border:1px solid #00e5ff; background:#002030; color:#e9fbff; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="ov"></canvas>
+<div id="info">按「開始」開啟鏡頭（第一次要下載辨識模型，需要一點時間）</div>
+<button id="fire" style="display:none">射擊</button>
+<div id="start">
+  <h2>人形瞄準測試</h2>
+  <button id="go">開始</button>
+  <div id="msg" style="font-size:14px;color:#9fd;max-width:320px"></div>
+</div>
+<script type="module">
+import { ObjectDetector, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+const MODEL = "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite";
+const $ = id => document.getElementById(id);
+const video = $("cam"), ov = $("ov"), octx = ov.getContext("2d");
+let detector = null, people = [], hits = 0, shots = 0, lastVideoTime = -1;
+
+$("go").onclick = async () => {
+  try {
+    $("msg").textContent = "載入模型中…";
+    const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    detector = await ObjectDetector.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: MODEL, delegate: "GPU" },
+      runningMode: "VIDEO",
+      scoreThreshold: 0.4,
+      maxResults: 5,
+      categoryAllowlist: ["person"]
+    });
+  } catch (e) {
+    $("msg").textContent = "模型載入失敗：" + (e && e.message ? e.message : e);
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+    video.srcObject = stream;
+    await video.play();
+  } catch (e) {
+    $("msg").textContent = "無法開啟鏡頭，請用 https 並允許權限";
+    return;
+  }
+  $("start").style.display = "none";
+  $("fire").style.display = "block";
+  loop();
+};
+
+function resize() {
+  ov.width = ov.clientWidth;
+  ov.height = ov.clientHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+function loop() {
+  requestAnimationFrame(loop);
+  if (!detector || video.readyState < 2) return;
+  if (video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  const res = detector.detectForVideo(video, performance.now());
+  people = res.detections.map(d => d.boundingBox);
+  draw();
+}
+
+// 畫面中心（cover 會左右上下對稱裁切，所以影片中心就是螢幕中心）
+function targetAtCenter() {
+  const cx = video.videoWidth / 2, cy = video.videoHeight / 2;
+  return people.find(b => cx >= b.originX && cx <= b.originX + b.width && cy >= b.originY && cy <= b.originY + b.height) || null;
+}
+
+function draw() {
+  // 把影片座標換成畫面座標（cover 模式）
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const sw = ov.width, sh = ov.height;
+  const scale = Math.max(sw / vw, sh / vh);
+  const offX = (sw - vw * scale) / 2, offY = (sh - vh * scale) / 2;
+  octx.clearRect(0, 0, sw, sh);
+  const hitBox = targetAtCenter();
+  for (const b of people) {
+    const x = offX + b.originX * scale, y = offY + b.originY * scale;
+    const w = b.width * scale, h = b.height * scale;
+    octx.strokeStyle = b === hitBox ? "#ff3b3b" : "#00f0ff";
+    octx.lineWidth = 3;
+    octx.strokeRect(x, y, w, h);
+  }
+  // 準星
+  octx.strokeStyle = "#fff"; octx.lineWidth = 2;
+  octx.beginPath(); octx.arc(sw / 2, sh / 2, 14, 0, Math.PI * 2); octx.stroke();
+
+  const info = $("info");
+  if (people.length === 0) {
+    info.innerHTML = "畫面沒有偵測到人　命中 <b>" + hits + "</b> / 射擊 <b>" + shots + "</b>";
+  } else {
+    const big = people.reduce((a, b) => b.height > a.height ? b : a);
+    const pct = Math.round(big.height / vh * 100);
+    info.innerHTML = "偵測到 " + people.length + " 人　最大的人高度約畫面 <b>" + pct + "%</b>（越小代表越遠）<br>" +
+      (hitBox ? "準星對到人 ✓" : "準星沒有對到人") + "　命中 <b>" + hits + "</b> / 射擊 <b>" + shots + "</b>";
+  }
+}
+
+$("fire").onclick = () => {
+  shots++;
+  if (targetAtCenter()) hits++;
+  draw();
+};
+</script>
+</body>
+</html>

@@ -484,7 +484,12 @@ async function start(mode) {
   statusEl.textContent = "開啟鏡頭…";
   try { await startCamera(); }
   catch (e) {
-    statusEl.textContent = "無法開啟鏡頭，請允許相機權限（需使用 https 網址）";
+    const n = e && e.name;
+    statusEl.textContent =
+      n === "NotAllowedError" ? "相機權限被拒絕：請到 Chrome 網站設定，允許 github.io 使用相機" :
+      (n === "NotReadableError" || n === "TrackStartError") ? "鏡頭被其他分頁佔用：請關閉其他開著遊戲的分頁" :
+      n === "NotFoundError" ? "找不到可用的相機" :
+      "無法開啟鏡頭（" + (n || "未知錯誤") + "）";
     started = false; $("enter").disabled = false; $("practice").disabled = false; return;
   }
   statusEl.textContent = "載入人形偵測中…（第一次會較久）";

@@ -451,6 +451,9 @@ function frame(now) {
 async function start(mode) {
   if (started) return;
   started = true; audioCtx();
+  // 全螢幕與橫向鎖定必須在使用者點按的當下呼叫（瀏覽器限制）
+  try { const el = document.documentElement; if (el.requestFullscreen) await el.requestFullscreen(); } catch (e) { /* 不支援或被拒絕就照常進行 */ }
+  try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape"); } catch (e) { /* 部分手機不允許鎖定方向 */ }
   $("enter").disabled = true; $("practice").disabled = true;
   statusEl.textContent = "開啟鏡頭…";
   try { await startCamera(); }

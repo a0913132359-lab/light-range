@@ -87,7 +87,7 @@ const S = {
   nameMap: {}, hpMap: {}, room: "", client: null, offline: true,
   gameOver: false, myHp: MAX_HP, grenadeStock: 1, grenadeReloadAt: 0,
   grenadeHeld: false, grenadeDown: false, photoDown: false, suppressPhoto: false,
-  shots: 0, hits: 0, lastFire: 0
+  shots: 0, hits: 0, lastFire: 0, seen: {}
 };
 
 // ---- 圖片與偵測模型 ----
@@ -264,6 +264,7 @@ function sendState() { send({ type: "state", from: S.myId, hp: S.myHp, name: S.m
 function onNet(m) {
   const from = String(m.from || "");
   if (!from || from === S.myId) return;
+  S.seen[from] = Date.now();
   if (m.name) {
     S.nameMap[from] = m.name;
     if (m.name === S.myName) {
@@ -274,6 +275,9 @@ function onNet(m) {
   }
   rebuildBars();
   switch (m.type) {
+    case "bye":
+      delete S.hpMap[from]; delete S.nameMap[from]; delete S.seen[from];
+      rebuildBars(); checkWin(); break;
     case "hello":
       if (!(from in S.hpMap)) S.hpMap[from] = MAX_HP;
       rebuildBars(); sendState(); break;
@@ -304,7 +308,7 @@ function endGame(t) {
 function enterRoom(code) {
   if (S.client) { S.client.end(true); S.client = null; }
   S.room = code || "0000"; S.offline = false;
-  S.hpMap = {}; S.nameMap = {}; S.myHp = MAX_HP; S.gameOver = false;
+  S.hpMap = {}; S.nameMap = {}; S.seen = {}; S.myHp = MAX_HP; S.gameOver = false;
   fireBtn.disabled = false; grenadeBtn.disabled = false;
   rebuildBars();
   const c = mqtt.connect(BROKER, { clientId: "aimtest-web-" + S.myId + "-" + Date.now(), clean: true, reconnectPeriod: 2000, connectTimeout: 10000 });
@@ -442,6 +446,28 @@ addEventListener("keyup", e => {
   if (k === "g" && S.grenadeDown) { const unl = S.photoDown; S.grenadeDown = false; grenadeRelease(unl); }
   else if (k === "p") { S.photoDown = false; if (S.suppressPhoto) S.suppressPhoto = false; else takePhoto(); }
 });
+
+// 離線偵測：超過 6 秒沒有任何訊息的玩家視為離線，移除血條
+function pruneStale() {
+  const now = Date.now(); let changed = false;
+  for (const id of Object.keys(S.hpMap)) {
+    if (id === PRACTICE_ID) continue;
+    if (now - (S.seen[id] || 0) > 6000) {
+      delete S.hpMap[id]; delete S.nameMap[id]; delete S.seen[id]; changed = true;
+    }
+  }
+  if (changed) { rebuildBars(); checkWin(); }
+}
+// 關閉或重新整理頁面時，通知房間裡的其他人
+function sayBye() {
+  if (S.client && S.client.connected) S.client.publish(topic(), JSON.stringify({ type: "bye", from: S.myId }), { qos: 0 });
+}
+addEventListener("pagehide", sayBye);
+// 每 2 秒送一次狀態當作心跳，並清除離線玩家
+setInterval(() => {
+  if (!S.offline && S.client && S.client.connected) sendState();
+  pruneStale();
+}, 2000);
 
 function frame(now) {
   tickAnims(now); detectTick(now); drawFrame(now);

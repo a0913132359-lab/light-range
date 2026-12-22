@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>拖襪特攻隊</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#ov{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#flash{position:fixed;inset:0;background:#E53935;opacity:0;pointer-events:none}
+#bars{position:fixed;left:12px;top:12px;color:#E9FBFF;font-size:14px;pointer-events:none}
+.row{display:flex;align-items:center;margin-bottom:12px}
+.lbl{width:72px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track{width:170px;height:14px;background:rgba(68,68,68,.67);border-radius:3px;overflow:hidden}
+.fill{height:100%;width:100%;background:#E53935;transition:width .2s}
+.fill.me{background:#43A047}
+#dmg{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);color:#FFEB3B;font-size:34px;font-weight:bold;text-shadow:0 0 6px #000;white-space:pre-line;text-align:center;pointer-events:none;opacity:0}
+#msg{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:#fff;font-size:16px;text-shadow:0 0 4px #000;pointer-events:none}
+.btn{position:fixed;border:none;border-radius:50%;color:#fff;font-size:15px;font-weight:bold;line-height:1.3;display:flex;align-items:center;justify-content:center;text-align:center;background:rgba(30,58,95,.75);box-shadow:0 0 0 2px rgba(255,255,255,.5);-webkit-tap-highlight-color:transparent;touch-action:none}
+.btn:disabled{opacity:.4}
+#fire{right:18px;bottom:60px;width:120px;height:120px;font-size:22px;background:rgba(229,57,53,.85)}
+#grenade{left:18px;bottom:60px;width:96px;height:96px;background:rgba(67,160,71,.85)}
+#photo{right:18px;top:12px;width:64px;height:64px;font-size:13px}
+#restart{right:18px;top:90px;width:64px;height:64px;font-size:13px}
+#start{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;color:#fff}
+.card{background:#1e3a5f;padding:22px 26px;border-radius:14px;width:min(340px,90vw);text-align:center}
+.card h1{margin:0 0 6px;font-size:28px}
+.card p{margin:8px 0;font-size:14px;color:#cde}
+.card input{width:100%;padding:10px;font-size:20px;text-align:center;border-radius:8px;border:none;margin:8px 0}
+.card button{width:100%;padding:12px;font-size:16px;border:none;border-radius:8px;margin-top:8px;color:#fff;background:#43A047}
+.card button.sec{background:#546E7A}
+.card button:disabled{opacity:.5}
+</style>
+</head>
+<body>
+<video id="cam" autoplay playsinline muted></video>
+<canvas id="ov"></canvas>
+<div id="flash"></div>
+<div id="bars"></div>
+<div id="dmg"></div>
+<div id="msg"></div>
+<button id="photo" class="btn">拍照</button>
+<button id="restart" class="btn">重新<br>開始</button>
+<button id="grenade" class="btn">手雷<br>按住</button>
+<button id="fire" class="btn">射擊</button>
+
+<div id="start"><div class="card">
+  <h1>拖襪特攻隊</h1>
+  <p>射擊丟藍白拖，按住手雷投襪子。兩支手機輸入同一個房號就能對戰。</p>
+  <input id="room" inputmode="numeric" placeholder="輸入房號" value="0000">
+  <button id="enter">進入房間</button>
+  <button id="practice" class="sec">單機練習</button>
+  <p id="status"></p>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.3.4/dist/mqtt.min.js"></script>
+<script type="module">
+import { FilesetResolver, ObjectDetector } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+// ---- 與 Android 版相同的常數 ----
+const MAX_HP = 2000, PRACTICE_ID = "practice";
+const GRENADE_FUSE_MS = 1000, SLIPPER_FLIGHT_MS = 300, FIRE_INTERVAL_MS = 200, GRENADE_RELOAD_MS = 15000;
+const NAME_POOL = ["孫悟空", "豬八戒", "沙悟淨", "唐三藏", "白龍馬"];
+const BROKER = "wss://broker.emqx.io:8084/mqtt";
+const MODEL_URL = "assets/efficientdet_lite0.tflite";
+const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const FLASH = { 50: [0.1, 300], 100: [0.3, 500], 200: [0.5, 1000], 300: [0.7, 2000], 500: [1, 3000] };
+
+const $ = id => document.getElementById(id);
+const video = $("cam"), cv = $("ov"), g = cv.getContext("2d");
+const barsEl = $("bars"), dmgEl = $("dmg"), msgEl = $("msg"), flashEl = $("flash");
+const fireBtn = $("fire"), grenadeBtn = $("grenade"), photoBtn = $("photo"), restartBtn = $("restart");
+const startEl = $("start"), statusEl = $("status");
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = devicePixelRatio || 1; W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR; g.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener("resize", resize); resize();
+
+// ---- 狀態（對應 Android 的 MainActivity 欄位） ----
+const S = {
+  myId: String(1000 + Math.floor(Math.random() * 9000)),
+  myName: NAME_POOL[Math.floor(Math.random() * NAME_POOL.length)],
+  nameMap: {}, hpMap: {}, room: "", client: null, offline: true,
+  gameOver: false, myHp: MAX_HP, grenadeStock: 1, grenadeReloadAt: 0,
+  grenadeHeld: false, grenadeDown: false, photoDown: false, suppressPhoto: false,
+  shots: 0, hits: 0, lastFire: 0
+};
+
+// ---- 圖片與偵測模型 ----
+const IMG = {};
+const IMG_SRC = { sockHold: "img/sock_hold.png", sockThrow: "img/sock_throw.png", slipHold: "img/slipper_hold.png", slipThrow: "img/slipper_single.png" };
+await Promise.all(Object.entries(IMG_SRC).map(([k, src]) => new Promise(res => {
+  const i = new Image(); i.onload = () => { IMG[k] = i; res(); }; i.onerror = () => res(); i.src = src;
+})));
+
+let detector = null;
+async function loadDetector() {
+  const fs = await FilesetResolver.forVisionTasks(WASM_URL);
+  detector = await ObjectDetector.createFromOptions(fs, {
+    baseOptions: { modelAssetPath: MODEL_URL },
+    runningMode: "VIDEO", scoreThreshold: 0.2, maxResults: 10, categoryAllowlist: ["person"]
+  });
+}
+async function startCamera() {
+  const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+  video.srcObject = st; await video.play();
+}
+
+// 偵測框從影片像素換算成螢幕座標（影片以 cover 方式填滿螢幕）
+let boxes = [];
+function toScreen(b) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return null;
+  const s = Math.max(W / vw, H / vh), ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  return { l: b.originX * s + ox, t: b.originY * s + oy, r: (b.originX + b.width) * s + ox, b: (b.originY + b.height) * s + oy };
+}
+let lastDet = 0, lastVT = -1;
+function detectTick(now) {
+  if (!detector || video.readyState < 2 || now - lastDet < 80 || video.currentTime === lastVT) return;
+  lastDet = now; lastVT = video.currentTime;
+  try {
+    const r = detector.detectForVideo(video, now);
+    boxes = r.detections.filter(d => d.boundingBox).map(d => toScreen(d.boundingBox)).filter(Boolean);
+  } catch (e) { /* 忽略單張錯誤 */ }
+}
+
+// 射擊：準星內的人才算命中；框上方 25% 為頭部
+function shotDamage() {
+  const cx = W / 2, cy = H / 2; let best = 0;
+  for (const b of boxes) {
+    if (cx < b.l || cx > b.r || cy < b.t || cy > b.b) continue;
+    const h = b.b - b.t, w = b.r - b.l;
+    const d = cy < b.t + h * 0.25 ? 200 : (cx > b.l + w * 0.2 && cx < b.r - w * 0.2) ? 100 : 50;
+    if (d > best) best = d;
+  }
+  return best;
+}
+// 手雷：依離畫面中心的距離分級
+function grenadeDamage() {
+  if (!boxes.length) return 0;
+  const cx = W / 2, cy = H / 2, max = Math.hypot(W / 2, H / 2); let best = 0;
+  for (const b of boxes) {
+    const dist = Math.hypot((b.l + b.r) / 2 - cx, (b.t + b.b) / 2 - cy) / max;
+    const d = dist < 0.33 ? 500 : dist < 0.66 ? 300 : 100;
+    if (d > best) best = d;
+  }
+  return best;
+}
+
+// ---- 畫面疊圖與動畫 ----
+const A = { holdSock: false, sock: null, slip: null, slipHold: true };
+function sockHoldRect() {
+  const h = H * 0.58, w = h * IMG.sockHold.naturalWidth / IMG.sockHold.naturalHeight;
+  return { x: W * 0.20, y: H * 0.42, w, h };
+}
+function sockTip() { const r = sockHoldRect(); return [r.x + r.w * 0.6, r.y + r.h * 0.22]; }
+function slipHoldRect() {
+  const h = H * 0.75, w = h * IMG.slipHold.naturalWidth / IMG.slipHold.naturalHeight;
+  return { x: W * 0.68, y: H * 0.35, w, h };
+}
+function slipperTip() { const r = slipHoldRect(); return [r.x + r.w / 2, r.y + r.h * 0.2]; }
+function drawCentered(img, cx, cy, h) {
+  const w = h * img.naturalWidth / img.naturalHeight;
+  g.drawImage(img, cx - w / 2, cy - h / 2, w, h);
+}
+function drawFrame(now) {
+  g.clearRect(0, 0, W, H);
+  if (A.slipHold) { const r = slipHoldRect(); g.drawImage(IMG.slipHold, r.x, r.y, r.w, r.h); }
+  if (A.holdSock) { const r = sockHoldRect(); g.drawImage(IMG.sockHold, r.x, r.y, r.w, r.h); }
+  if (A.sock) {
+    const t = Math.min(1, (now - A.sock.start) / GRENADE_FUSE_MS);
+    drawCentered(IMG.sockThrow, A.sock.sx + (W / 2 - A.sock.sx) * t, A.sock.sy + (H / 2 - A.sock.sy) * t, H * 0.45 * (1 - 0.7 * t));
+  }
+  if (A.slip) {
+    const t = Math.min(1, (now - A.slip.start) / SLIPPER_FLIGHT_MS);
+    drawCentered(IMG.slipThrow, A.slip.sx + (W / 2 - A.slip.sx) * t, A.slip.sy + (H / 2 - A.slip.sy) * t, H * 0.40 * (1 - 0.6 * t));
+  }
+  g.strokeStyle = "#FF0000"; g.lineWidth = 5; g.beginPath();
+  g.moveTo(W / 2 - 18, H / 2); g.lineTo(W / 2 + 18, H / 2);
+  g.moveTo(W / 2, H / 2 - 18); g.lineTo(W / 2, H / 2 + 18); g.stroke();
+}
+function tickAnims(now) {
+  if (A.sock && now - A.sock.start >= GRENADE_FUSE_MS) { A.sock = null; explode(); }
+  if (A.slip && now - A.slip.start >= SLIPPER_FLIGHT_MS) { A.slip = null; A.slipHold = true; }
+}
+function throwSlipper() {
+  const [sx, sy] = slipperTip();
+  A.slipHold = false; A.slip = { sx, sy, start: performance.now() };
+}
+function throwGrenade() {
+  const [sx, sy] = sockTip();
+  A.sock = { sx, sy, start: performance.now() };
+}
+
+// ---- 音效（Web Audio 合成，不需要音檔） ----
+let ac = null;
+function audioCtx() {
+  if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (ac.state === "suspended") ac.resume();
+  return ac;
+}
+function burst(dur, freq, vol) {
+  const a = audioCtx(), n = Math.floor(a.sampleRate * dur);
+  const buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+  const src = a.createBufferSource(); src.buffer = buf;
+  const f = a.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = freq;
+  const gn = a.createGain(); gn.gain.value = vol;
+  src.connect(f).connect(gn).connect(a.destination); src.start();
+}
+
+// ---- 畫面效果 ----
+let dmgTimer = 0;
+function showDamage(text) {
+  dmgEl.textContent = text; dmgEl.style.transition = "none"; dmgEl.style.opacity = 1;
+  clearTimeout(dmgTimer);
+  dmgTimer = setTimeout(() => { dmgEl.style.transition = "opacity .6s"; dmgEl.style.opacity = 0; }, 400);
+}
+function flashRed(d) {
+  const f = FLASH[d]; if (!f) return;
+  flashEl.style.transition = "none"; flashEl.style.opacity = f[0];
+  void flashEl.offsetHeight;
+  flashEl.style.transition = `opacity ${f[1]}ms linear`; flashEl.style.opacity = 0;
+}
+function shake() {
+  [18, -18, 12, -12, 6, -6, 0].forEach((dx, i) => setTimeout(() => { video.style.transform = `translateX(${dx}px)`; }, i * 60));
+}
+function showMessage(t) { msgEl.textContent = t; }
+
+// ---- 血條 ----
+const barFills = {};
+function rebuildBars() {
+  barsEl.innerHTML = "";
+  for (const k of Object.keys(barFills)) delete barFills[k];
+  const ids = [S.myId, ...Object.keys(S.hpMap).sort()];
+  for (const id of ids) {
+    const isMe = id === S.myId;
+    const label = isMe ? S.myName : id === PRACTICE_ID ? "練習靶" : (S.nameMap[id] || ("玩家" + id.slice(-2)));
+    const row = document.createElement("div"); row.className = "row";
+    const lb = document.createElement("div"); lb.className = "lbl"; lb.textContent = label;
+    const tr = document.createElement("div"); tr.className = "track";
+    const f = document.createElement("div"); f.className = "fill" + (isMe ? " me" : "");
+    tr.appendChild(f); row.append(lb, tr); barsEl.appendChild(row);
+    barFills[id] = f;
+  }
+  updateBars();
+}
+function updateBars() {
+  for (const id in barFills) {
+    const hp = id === S.myId ? S.myHp : (S.hpMap[id] ?? MAX_HP);
+    barFills[id].style.width = Math.max(0, hp / MAX_HP * 100) + "%";
+  }
+}
+
+// ---- 網路（MQTT over WebSocket，與 Android 相同的主題與 JSON 格式） ----
+function topic() { return "aimtest/v1/" + S.room; }
+function send(o) { if (S.client && S.client.connected) S.client.publish(topic(), JSON.stringify(o), { qos: 0 }); }
+function sendState() { send({ type: "state", from: S.myId, hp: S.myHp, name: S.myName }); }
+
+function onNet(m) {
+  const from = String(m.from || "");
+  if (!from || from === S.myId) return;
+  if (m.name) {
+    S.nameMap[from] = m.name;
+    if (m.name === S.myName) {
+      const used = new Set([...Object.values(S.nameMap), S.myName]);
+      const free = NAME_POOL.find(n => !used.has(n));
+      if (free) { S.myName = free; sendState(); }
+    }
+  }
+  rebuildBars();
+  switch (m.type) {
+    case "hello":
+      if (!(from in S.hpMap)) S.hpMap[from] = MAX_HP;
+      rebuildBars(); sendState(); break;
+    case "state":
+      S.hpMap[from] = Number(m.hp);
+      updateBars(); checkWin();
+      if (!S.gameOver && S.myHp > 0 && S.hpMap[from] <= 0) endGame("對方被擊倒，本局結束");
+      break;
+    case "hit": {
+      if (S.gameOver || S.myHp <= 0) return;
+      const d = Number(m.dmg) || 0;
+      S.myHp = Math.max(0, S.myHp - d);
+      flashRed(d); showDamage("-" + d); updateBars(); sendState();
+      if (S.myHp === 0) endGame("你被擊倒了"); else checkWin();
+      break;
+    }
+  }
+}
+function checkWin() {
+  if (S.gameOver || S.offline || S.myHp <= 0) return;
+  const others = Object.entries(S.hpMap).filter(([k]) => k !== PRACTICE_ID);
+  if (others.length && others.every(([, v]) => v <= 0)) endGame("你獲勝！");
+}
+function endGame(t) {
+  S.gameOver = true; fireBtn.disabled = true; grenadeBtn.disabled = true; showMessage(t);
+}
+
+function enterRoom(code) {
+  if (S.client) { S.client.end(true); S.client = null; }
+  S.room = code || "0000"; S.offline = false;
+  S.hpMap = {}; S.nameMap = {}; S.myHp = MAX_HP; S.gameOver = false;
+  fireBtn.disabled = false; grenadeBtn.disabled = false;
+  rebuildBars();
+  const c = mqtt.connect(BROKER, { clientId: "aimtest-web-" + S.myId + "-" + Date.now(), clean: true, reconnectPeriod: 2000, connectTimeout: 10000 });
+  S.client = c;
+  c.on("connect", () => {
+    c.subscribe(topic(), { qos: 0 });
+    send({ type: "hello", from: S.myId, name: S.myName });
+    showMessage("已連線，房號 " + S.room);
+  });
+  c.on("message", (t, p) => { try { onNet(JSON.parse(p.toString())); } catch (e) { /* 忽略格式錯誤 */ } });
+  c.on("error", e => showMessage("連線錯誤：" + (e && e.message ? e.message : e)));
+  c.on("reconnect", () => showMessage("重新連線中…"));
+  showMessage("連線中…房號 " + S.room);
+}
+function startPractice() {
+  if (S.client) { S.client.end(true); S.client = null; }
+  S.offline = true; S.room = ""; S.nameMap = {}; S.hpMap = { [PRACTICE_ID]: MAX_HP };
+  S.myHp = MAX_HP; S.gameOver = false; fireBtn.disabled = false; grenadeBtn.disabled = false;
+  rebuildBars(); showMessage("單機練習：打練習靶");
+}
+
+// ---- 射擊、手雷、拍照（按鍵邏輯與 Android 相同） ----
+function applyEnemyDamage(d, label) {
+  showDamage(label);
+  if (S.offline) {
+    const left = Math.max(0, (S.hpMap[PRACTICE_ID] ?? MAX_HP) - d);
+    S.hpMap[PRACTICE_ID] = left; updateBars();
+    if (left === 0) endGame("練習靶歸零，遊戲結束");
+  } else {
+    send({ type: "hit", from: S.myId, dmg: d });
+  }
+}
+function fire() {
+  if (S.gameOver) return;
+  const now = performance.now();
+  if (now - S.lastFire < FIRE_INTERVAL_MS) return;
+  S.lastFire = now;
+  playShot(); S.shots++;
+  throwSlipper();
+  const d = shotDamage();
+  if (d > 0) { S.hits++; applyEnemyDamage(d, "-" + d); }
+}
+function playShot() { burst(0.12, 3000, 0.6); }
+function playBoom() { burst(0.5, 400, 0.8); }
+function explode() {
+  const d = grenadeDamage();
+  playBoom(); shake();
+  if (d > 0) { S.hits++; applyEnemyDamage(d, "臭！\n-" + d); }
+  else showDamage("臭！");
+}
+
+function grenadeReady() {
+  if (S.grenadeDown && S.photoDown) return true;   // 密技：手雷＋拍照同時按住，無限使用
+  if (S.grenadeStock === 0 && performance.now() >= S.grenadeReloadAt) S.grenadeStock = 1;
+  return S.grenadeStock > 0;
+}
+function cooldownLeft() { return Math.max(0, Math.ceil((S.grenadeReloadAt - performance.now()) / 1000)); }
+function grenadePress() {
+  if (S.gameOver || S.grenadeHeld) return;
+  if (!grenadeReady()) { showMessage("手雷冷卻中，還剩 " + cooldownLeft() + " 秒"); return; }
+  S.grenadeHeld = true; A.holdSock = true; showMessage("左手預備，放開投出");
+}
+function grenadeRelease(unlimited) {
+  if (!S.grenadeHeld) return;
+  S.grenadeHeld = false; A.holdSock = false;
+  if (!unlimited) { S.grenadeStock = 0; S.grenadeReloadAt = performance.now() + GRENADE_RELOAD_MS; }
+  throwGrenade();
+}
+function checkSecret() {
+  if (S.grenadeDown && S.photoDown) { S.suppressPhoto = true; showMessage("密技開啟：手雷無限使用"); }
+}
+function takePhoto() {
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (vw && vh) { const s = Math.max(W / vw, H / vh); x.drawImage(video, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s); }
+  x.drawImage(cv, 0, 0, W, H);
+  c.toBlob(b => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(b); a.download = "拖襪特攻隊_" + Date.now() + ".png"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  });
+  showMessage("已拍照");
+}
+
+function restartGame() {
+  A.sock = null; A.slip = null; A.slipHold = true; A.holdSock = false;
+  S.grenadeHeld = false; S.grenadeDown = false;
+  video.style.transform = ""; dmgEl.style.opacity = 0;
+  S.myHp = MAX_HP;
+  for (const k in S.hpMap) S.hpMap[k] = MAX_HP;
+  S.shots = 0; S.hits = 0; S.gameOver = false;
+  fireBtn.disabled = false; grenadeBtn.disabled = false;
+  updateBars(); sendState(); showMessage("重新開始");
+}
+
+// 觸控
+fireBtn.addEventListener("pointerdown", e => { e.preventDefault(); fire(); });
+grenadeBtn.addEventListener("pointerdown", e => {
+  e.preventDefault(); grenadeBtn.setPointerCapture(e.pointerId);
+  S.grenadeDown = true; grenadePress(); checkSecret();
+});
+const grenadeUp = e => {
+  e.preventDefault();
+  if (!S.grenadeDown) return;
+  const unlimited = S.photoDown;      // 拍照鍵還按著，這次投出不扣庫存
+  S.grenadeDown = false;
+  grenadeRelease(unlimited);
+};
+grenadeBtn.addEventListener("pointerup", grenadeUp);
+grenadeBtn.addEventListener("pointercancel", grenadeUp);
+photoBtn.addEventListener("pointerdown", e => { e.preventDefault(); S.photoDown = true; S.suppressPhoto = false; checkSecret(); });
+photoBtn.addEventListener("pointerup", e => {
+  e.preventDefault(); S.photoDown = false;
+  if (S.suppressPhoto) S.suppressPhoto = false; else takePhoto();
+});
+photoBtn.addEventListener("pointercancel", () => { S.photoDown = false; S.suppressPhoto = false; });
+restartBtn.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  if (!S.offline && !S.gameOver) showMessage("對戰中不能重新開始"); else restartGame();
+});
+
+// 電腦測試用鍵盤：F 射擊、按住 G 手雷、按住 P 拍照
+let started = false;
+addEventListener("keydown", e => {
+  if (!started || e.repeat || e.target.tagName === "INPUT") return;
+  const k = e.key.toLowerCase();
+  if (k === "f") fire();
+  else if (k === "g") { S.grenadeDown = true; grenadePress(); checkSecret(); }
+  else if (k === "p") { S.photoDown = true; S.suppressPhoto = false; checkSecret(); }
+});
+addEventListener("keyup", e => {
+  if (!started || e.target.tagName === "INPUT") return;
+  const k = e.key.toLowerCase();
+  if (k === "g" && S.grenadeDown) { const unl = S.photoDown; S.grenadeDown = false; grenadeRelease(unl); }
+  else if (k === "p") { S.photoDown = false; if (S.suppressPhoto) S.suppressPhoto = false; else takePhoto(); }
+});
+
+function frame(now) {
+  tickAnims(now); detectTick(now); drawFrame(now);
+  requestAnimationFrame(frame);
+}
+
+async function start(mode) {
+  if (started) return;
+  started = true; audioCtx();
+  $("enter").disabled = true; $("practice").disabled = true;
+  statusEl.textContent = "開啟鏡頭…";
+  try { await startCamera(); }
+  catch (e) {
+    statusEl.textContent = "無法開啟鏡頭，請允許相機權限（需使用 https 網址）";
+    started = false; $("enter").disabled = false; $("practice").disabled = false; return;
+  }
+  statusEl.textContent = "載入人形偵測中…（第一次會較久）";
+  try { await loadDetector(); } catch (e) { statusEl.textContent = "偵測功能無法啟動：" + e.message; }
+  startEl.style.display = "none";
+  if (!detector) showMessage("偵測未啟動，無法判定命中");
+  if (mode === "room") enterRoom(($("room").value || "").trim() || "0000");
+  else startPractice();
+  requestAnimationFrame(frame);
+}
+$("enter").addEventListener("click", () => start("room"));
+$("practice").addEventListener("click", () => start("practice"));
+rebuildBars();
+</script>
+</body>
+</html>

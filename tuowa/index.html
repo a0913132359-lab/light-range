@@ -72,7 +72,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
   <h2>選單</h2>
   <button id="fsBtn">全螢幕</button>
   <button id="menuRestart" class="sec">重新開始</button>
-  <button id="leave" class="sec">離開房間</button>
+  <button id="leave" class="sec">退出遊戲</button>
   <button id="menuClose" class="sec">關閉</button>
 </div></div>
 
@@ -559,10 +559,14 @@ async function start(mode) {
 function leaveRoom() {
   sayBye();
   if (S.client) { S.client.end(true); S.client = null; }
+  // 關閉鏡頭，下次進入時會重新開啟
+  if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
+  camReady = false; video.style.transform = "";
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   S.offline = true; started = false; S.hpMap = {}; S.nameMap = {}; S.seen = {};
   S.gameOver = false; fireBtn.disabled = false; grenadeBtn.disabled = false;
   rebuildBars(); $("menuPanel").hidden = true;
-  startEl.style.display = "flex"; statusEl.textContent = "已離開，可重新進入";
+  startEl.style.display = "flex"; statusEl.textContent = "已退出遊戲，可重新進入";
   $("enter").disabled = false; $("practice").disabled = false;
 }
 const fsBtn = $("fsBtn");

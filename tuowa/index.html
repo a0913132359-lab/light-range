@@ -115,7 +115,7 @@ const S = {
   gameOver: false, myHp: MAX_HP, grenadeStock: 1, grenadeReloadAt: 0,
   grenadeHeld: false, grenadeDown: false, photoDown: false, suppressPhoto: false,
   shots: 0, hits: 0, lastFire: 0, seen: {},
-  enemies: [], kills: 0, spawned: 0, nextSpawnAt: 0, healNextAt: 0
+  enemies: [], kills: 0, spawned: 0, bossSpawned: false, nextSpawnAt: 0, healNextAt: 0
 };
 
 // ---- 圖片與偵測模型 ----
@@ -132,6 +132,7 @@ await Promise.all(Object.entries(ENEMY_SRC).map(([k, src]) => new Promise(res =>
   const i = new Image(); i.onload = () => { ENEMY_IMG[k] = i; res(); }; i.onerror = () => res(); i.src = src;
 })));
 const ENEMY_DMG = 100;                                   // 敵人攻擊：與多人模式命中身體的傷害相同
+const BOSS_DMG = 200, BOSS_HP = 5000, BOSS_SCALE = 1.6;  // 機械小強boss（暫定數值：血量 5000、每發 200、約 1.6 倍大小）
 const ENEMY_HP = MAX_HP;                                 // 血量與多人模式相同（2000）
 const ENEMY_DEATH = [["hit1", 150], ["hit2", 400], ["hit3", 500], ["down", 1e9]];
 const ENEMY_SIZE = 0.5, ENEMY_Y = 0.42;                  // 畫面高度比例、中心位置（中距離）
@@ -173,9 +174,13 @@ function randomFarYaw() {
   }
   return wrapDeg(V.yaw + 180);
 }
+function spawnBoss(now) {
+  S.enemies.push({ boss: true, yaw: 0, scale: BOSS_SCALE, s0: BOSS_SCALE, t0: now, lastCharge: -1, lastFire: -1, hp: BOSS_HP, maxHp: BOSS_HP, hitAt: 0, dead: false, deadAt: 0 });
+  S.bossSpawned = true; showMessage("機械小強boss 出現了！");
+}
 function spawnEnemy(now, yaw, scale) {
   const s0 = scale ?? (FAR_SCALE + Math.random() * 0.2);
-  S.enemies.push({ yaw: yaw ?? randomFarYaw(), scale: s0, s0, t0: now, lastCharge: -1, lastFire: -1, hp: ENEMY_HP, hitAt: 0, dead: false, deadAt: 0 });
+  S.enemies.push({ yaw: yaw ?? randomFarYaw(), scale: s0, s0, t0: now, lastCharge: -1, lastFire: -1, hp: ENEMY_HP, maxHp: ENEMY_HP, hitAt: 0, dead: false, deadAt: 0 });
   S.spawned++;
 }
 function enemyPose(e, now) {
@@ -192,17 +197,18 @@ function enemyTick(now) {
     spawnEnemy(now); S.nextSpawnAt = now + ENEMY_SPAWN_MS;
   }
   S.enemies = S.enemies.filter(e => !e.dead || now - e.deadAt < DEAD_LINGER_MS);
+  if (S.kills >= KILLS_TO_WIN && !S.bossSpawned) spawnBoss(now);   // 小強全部擊倒後，boss 登場
   for (const e of S.enemies) {
     if (e.dead) continue;
     const t = now - e.t0;
-    e.scale = e.s0 + (NEAR_SCALE - e.s0) * Math.min(1, t / APPROACH_MS);
+    if (!e.boss) e.scale = e.s0 + (NEAR_SCALE - e.s0) * Math.min(1, t / APPROACH_MS);
     if (t < ENEMY_ENTER_MS) continue;
     const cycle = Math.floor((t - ENEMY_ENTER_MS) / CYCLE_MS);
     const pose = pickPose(ENEMY_CYCLE, (t - ENEMY_ENTER_MS) % CYCLE_MS);
     if (pose === "charge" && e.lastCharge !== cycle) { e.lastCharge = cycle; playEnemyCharge(); }
     if (pose === "fire" && cycle !== e.lastFire) {
       e.lastFire = cycle; playEnemyFire();
-      if (enemyVisible(e)) enemyAttack(); else showMessage("閃開了！");
+      if (enemyVisible(e)) enemyAttack(e.boss ? BOSS_DMG : ENEMY_DMG); else showMessage("閃開了！");
     }
   }
 }
@@ -224,15 +230,17 @@ function enemyHit(e, d) {
   S.hits++;
   e.hp = Math.max(0, e.hp - d); showDamage("-" + d); updateBars();
   if (e.hp === 0) {
-    e.dead = true; e.deadAt = clock(); S.kills++;
-    if (S.kills >= KILLS_TO_WIN) endGame("通關！擊倒 " + KILLS_TO_WIN + " 隻機械小強");
-    else showMessage("擊倒一隻！還剩 " + (KILLS_TO_WIN - S.kills) + " 隻");
+    e.dead = true; e.deadAt = clock();
+    if (e.boss) { endGame("通關！擊倒機械小強boss"); return; }
+    S.kills++;
+    if (S.kills < KILLS_TO_WIN) showMessage("擊倒一隻！還剩 " + (KILLS_TO_WIN - S.kills) + " 隻");
+    else showMessage("小強全部擊倒！boss 即將登場");
   } else e.hitAt = clock();
 }
-function enemyAttack() {
+function enemyAttack(dmg) {
   if (S.gameOver || S.myHp <= 0) return;
-  S.myHp = Math.max(0, S.myHp - ENEMY_DMG);
-  flashBlue(); showDamage("-" + ENEMY_DMG); updateBars();
+  S.myHp = Math.max(0, S.myHp - dmg);
+  flashBlue(); showDamage("-" + dmg); updateBars();
   if (S.myHp === 0) endGame("你被擊倒了");
 }
 function flashBlue() {
@@ -374,7 +382,7 @@ function drawEnemyBar(e, cx) {
   const h = enemyH(e), bw = h * 0.5, bh = 14;
   const x = cx - bw / 2, y = enemyCY(e) - h / 2 - bh - 10;
   g.fillStyle = "rgba(0,0,0,0.6)"; g.fillRect(x, y, bw, bh);
-  g.fillStyle = "#E53935"; g.fillRect(x, y, bw * Math.max(0, e.hp / ENEMY_HP), bh);
+  g.fillStyle = "#E53935"; g.fillRect(x, y, bw * Math.max(0, e.hp / e.maxHp), bh);
   g.strokeStyle = "#FFFFFF"; g.lineWidth = 2; g.strokeRect(x, y, bw, bh);
 }
 // 看不到的敵人正在蓄能或準備開火：畫面邊緣出現紅色箭頭，指向它的方向
@@ -621,7 +629,7 @@ function startPractice() {
   S.myHp = MAX_HP; S.gameOver = false; fireBtn.disabled = false; grenadeBtn.disabled = false;
   S.enemy = !!ENEMY_IMG.idle;
   if (!S.enemy) S.hpMap = { [PRACTICE_ID]: MAX_HP };
-  S.enemies = []; S.kills = 0; S.spawned = 0; S.heal = null; S.healNextAt = 0;
+  S.enemies = []; S.kills = 0; S.spawned = 0; S.bossSpawned = false; S.heal = null; S.healNextAt = 0;
   V.yaw0 = null; V.yaw = 0; V.pitch = 0;
   if (S.enemy) { const now = clock(); spawnEnemy(now, -20, 0.5); spawnEnemy(now, 20, 0.65); S.nextSpawnAt = now + ENEMY_SPAWN_MS; }
   rebuildBars(); showMessage(S.enemy ? "小強試煉：左右轉動手機找機械小強" : "小強試煉：打練習靶");
@@ -708,7 +716,7 @@ function restartGame() {
   S.shots = 0; S.hits = 0; S.gameOver = false;
   fireBtn.disabled = false; grenadeBtn.disabled = false;
   if (S.offline && S.enemy) {   // 單機：重新生成機械小強
-    S.enemies = []; S.kills = 0; S.spawned = 0; S.heal = null; S.healNextAt = 0;
+    S.enemies = []; S.kills = 0; S.spawned = 0; S.bossSpawned = false; S.heal = null; S.healNextAt = 0;
     V.yaw0 = null; V.yaw = 0; V.pitch = 0;
     const now = clock(); spawnEnemy(now, -20, 0.5); spawnEnemy(now, 20, 0.65); S.nextSpawnAt = now + ENEMY_SPAWN_MS;
     rebuildBars();

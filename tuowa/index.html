@@ -487,34 +487,52 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-let camReady = false, loopRunning = false, busy = false;
+let camReady = false, loopRunning = false, busy = false, detecting = false;
+const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+function setBtns(on) { $("enter").disabled = !on; $("practice").disabled = !on; }
+function camErrText(e) {
+  const n = e && e.name;
+  return n === "NotAllowedError" ? "相機權限被拒絕：請到 Chrome 網站設定，允許 github.io 使用相機" :
+    (n === "NotReadableError" || n === "TrackStartError") ? "鏡頭被其他分頁佔用：請關閉其他開著遊戲的分頁" :
+    n === "NotFoundError" ? "找不到可用的相機" :
+    "無法開啟鏡頭（" + (n || e.message || "未知錯誤") + "）";
+}
+// 偵測模型在背景載入，不擋住進入遊戲；失敗時仍可射擊，只是不判定命中
+function loadDetectorBg() {
+  if (detector || detecting) return;
+  detecting = true;
+  withTimeout(loadDetector(), 90000, "逾時")
+    .then(() => showMessage("偵測已就緒"))
+    .catch(e => showMessage("偵測未啟動（" + e.message + "）：仍可射擊，但不會判定命中"))
+    .finally(() => { detecting = false; });
+}
 async function start(mode) {
   if (busy || started) return;
-  busy = true; audioCtx();
-  $("enter").disabled = true; $("practice").disabled = true;
-  if (!camReady) {
-    statusEl.textContent = "開啟鏡頭…";
-    try { await startCamera(); camReady = true; }
-    catch (e) {
-      const n = e && e.name;
-      statusEl.textContent =
-        n === "NotAllowedError" ? "相機權限被拒絕：請到 Chrome 網站設定，允許 github.io 使用相機" :
-        (n === "NotReadableError" || n === "TrackStartError") ? "鏡頭被其他分頁佔用：請關閉其他開著遊戲的分頁" :
-        n === "NotFoundError" ? "找不到可用的相機" :
-        "無法開啟鏡頭（" + (n || "未知錯誤") + "）";
-      $("enter").disabled = false; $("practice").disabled = false; busy = false; return;
+  busy = true; setBtns(false); audioCtx();
+  try {
+    if (!camReady) {
+      statusEl.textContent = "開啟鏡頭…（若出現權限要求請按允許）";
+      try { await withTimeout(startCamera(), 20000, "逾時"); camReady = true; }
+      catch (e) {
+        statusEl.textContent = e.message === "逾時"
+          ? "鏡頭開啟逾時：請確認已允許相機權限，並關閉其他開著遊戲的分頁"
+          : camErrText(e);
+        setBtns(true); return;
+      }
     }
+    started = true;
+    startEl.style.display = "none";
+    if (mode === "room") enterRoom(($("room").value || "").trim() || "0000");
+    else startPractice();
+    if (!loopRunning) { loopRunning = true; requestAnimationFrame(frame); }
+    loadDetectorBg();
+  } catch (e) {
+    started = false; startEl.style.display = "flex";
+    statusEl.textContent = "進入失敗：" + (e.message || e);
+    setBtns(true);
+  } finally {
+    busy = false;
   }
-  if (!detector) {
-    statusEl.textContent = "載入人形偵測中…（第一次會較久）";
-    try { await loadDetector(); } catch (e) { statusEl.textContent = "偵測功能無法啟動：" + e.message; }
-  }
-  started = true; busy = false;
-  startEl.style.display = "none";
-  if (!detector) showMessage("偵測未啟動，無法判定命中");
-  if (mode === "room") enterRoom(($("room").value || "").trim() || "0000");
-  else startPractice();
-  if (!loopRunning) { loopRunning = true; requestAnimationFrame(frame); }
 }
 // 選單：全螢幕、重新開始、離開房間
 function leaveRoom() {

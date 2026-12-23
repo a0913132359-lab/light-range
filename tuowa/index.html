@@ -122,7 +122,7 @@ await Promise.all(Object.entries(IMG_SRC).map(([k, src]) => new Promise(res => {
 })));
 
 // ---- 數位敵人（單機練習）：機械蟑螂 ----
-const ENEMY_SRC = { idle: "img/enemy/idle.png", side: "img/enemy/side.png", aim: "img/enemy/aim.png", charge: "img/enemy/charge.png", fire: "img/enemy/fire.png", hit1: "img/enemy/hit1.png", hit2: "img/enemy/hit2.png", hit3: "img/enemy/hit3.png", down: "img/enemy/down.png" };
+const ENEMY_SRC = { idle: "img/enemy/idle.png", side: "img/enemy/side.png", aim: "img/enemy/aim.png", charge: "img/enemy/charge.png", fire: "img/enemy/fire.png", hit1: "img/enemy/hit1.png", hit2: "img/enemy/hit2.png", hit3: "img/enemy/hit3.png", down: "img/enemy/down.png", heal: "img/enemy/heal.png" };
 const ENEMY_IMG = {};
 await Promise.all(Object.entries(ENEMY_SRC).map(([k, src]) => new Promise(res => {
   const i = new Image(); i.onload = () => { ENEMY_IMG[k] = i; res(); }; i.onerror = () => res(); i.src = src;
@@ -264,10 +264,55 @@ function drawCentered(img, cx, cy, h) {
   const w = h * img.naturalWidth / img.naturalHeight;
   g.drawImage(img, cx - w / 2, cy - h / 2, w, h);
 }
+// ---- 回血道具（羊乳瓶）：隨機出現，射中即補血，過一段時間消失 ----
+const HEAL_AMT = 300, HEAL_EVERY_MS = 12000, HEAL_LIFE_MS = 6000;
+function healTick(now) {
+  const e = S.enemy;
+  if (!e || S.gameOver || e.dead || !ENEMY_IMG.heal) { S.heal = null; return; }
+  if (S.heal) {
+    if (now - S.heal.t0 >= HEAL_LIFE_MS) { S.heal = null; e.healNextAt = now + HEAL_EVERY_MS; }
+    return;
+  }
+  if (!e.healNextAt) e.healNextAt = now + HEAL_EVERY_MS;
+  if (now >= e.healNextAt) {
+    S.heal = { x: W * (0.2 + Math.random() * 0.6), y: H * (0.62 + Math.random() * 0.15), t0: now };
+  }
+}
+function healBox() {
+  const hh = H * 0.22, ww = hh * ENEMY_IMG.heal.naturalWidth / ENEMY_IMG.heal.naturalHeight;
+  return { l: S.heal.x - ww / 2, r: S.heal.x + ww / 2, t: S.heal.y - hh / 2, b: S.heal.y + hh / 2 };
+}
+function healHit() {
+  if (!S.heal || !ENEMY_IMG.heal) return false;
+  const b = healBox(), cx = W / 2, cy = H / 2;
+  return cx >= b.l && cx <= b.r && cy >= b.t && cy <= b.b;
+}
+function healPlayer() {
+  S.myHp = Math.min(MAX_HP, S.myHp + HEAL_AMT);
+  S.heal = null; if (S.enemy) S.enemy.healNextAt = performance.now() + HEAL_EVERY_MS;
+  updateBars(); showDamage("+" + HEAL_AMT);
+}
+
+// 敵人頭上的血條：紅色、白色邊框，不顯示數字；倒下後隱藏
+function drawEnemyBar() {
+  const e = S.enemy; if (!e || e.dead) return;
+  const hp = S.hpMap[PRACTICE_ID] ?? ENEMY_HP;
+  const h = H * ENEMY_SIZE, bw = h * 0.5, bh = 14;
+  const x = W / 2 - bw / 2, y = H * ENEMY_Y - h / 2 - bh - 10;
+  g.fillStyle = "rgba(0,0,0,0.6)"; g.fillRect(x, y, bw, bh);
+  g.fillStyle = "#E53935"; g.fillRect(x, y, bw * Math.max(0, hp / ENEMY_HP), bh);
+  g.strokeStyle = "#FFFFFF"; g.lineWidth = 2; g.strokeRect(x, y, bw, bh);
+}
 function drawFrame(now) {
   g.clearRect(0, 0, W, H);
   const pose = enemyPose(now);
   if (pose && ENEMY_IMG[pose]) drawCentered(ENEMY_IMG[pose], W / 2, H * ENEMY_Y, H * ENEMY_SIZE);
+  drawEnemyBar();
+  if (S.heal) {
+    const left = HEAL_LIFE_MS - (now - S.heal.t0);
+    const blink = left < 1500 && Math.floor(now / 150) % 2 === 0;
+    if (!blink) drawCentered(ENEMY_IMG.heal, S.heal.x, S.heal.y, H * 0.22);
+  }
   if (A.slipHold) { const r = slipHoldRect(); g.drawImage(IMG.slipHold, r.x, r.y, r.w, r.h); }
   if (A.holdSock) { const r = sockHoldRect(); g.drawImage(IMG.sockHold, r.x, r.y, r.w, r.h); }
   if (A.sock) {
@@ -348,7 +393,7 @@ const barFills = {};
 function rebuildBars() {
   barsEl.innerHTML = "";
   for (const k of Object.keys(barFills)) delete barFills[k];
-  const ids = [S.myId, ...Object.keys(S.hpMap).sort()];
+  const ids = [S.myId, ...Object.keys(S.hpMap).sort()].filter(id => !(id === PRACTICE_ID && S.enemy));
   for (const id of ids) {
     const isMe = id === S.myId;
     const label = isMe ? S.myName : id === PRACTICE_ID ? (S.enemy ? "機械蟑螂" : "練習靶") : (S.nameMap[id] || ("玩家" + id.slice(-2)));
@@ -444,6 +489,7 @@ function startPractice() {
   S.myHp = MAX_HP; S.gameOver = false; fireBtn.disabled = false; grenadeBtn.disabled = false;
   S.enemy = ENEMY_IMG.idle ? { t0: performance.now(), lastFire: -1 } : null;
   if (S.enemy) S.hpMap[PRACTICE_ID] = ENEMY_HP;
+  S.heal = null;
   rebuildBars(); showMessage(S.enemy ? "單機練習：機械蟑螂出現了" : "單機練習：打練習靶");
 }
 
@@ -465,6 +511,7 @@ function fire() {
   S.lastFire = now;
   playShot(); S.shots++;
   throwSlipper();
+  if (healHit()) { healPlayer(); return; }
   if (S.enemy) { const d = enemyShotDamage(); if (d > 0) enemyHit(d); return; }
   const d = shotDamage();
   if (d > 0) { S.hits++; applyEnemyDamage(d, "-" + d); }
@@ -585,7 +632,7 @@ setInterval(() => {
 }, 2000);
 
 function frame(now) {
-  tickAnims(now); detectTick(now); enemyTick(now); drawFrame(now);
+  tickAnims(now); detectTick(now); enemyTick(now); healTick(now); drawFrame(now);
   requestAnimationFrame(frame);
 }
 

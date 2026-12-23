@@ -122,12 +122,14 @@ await Promise.all(Object.entries(IMG_SRC).map(([k, src]) => new Promise(res => {
 })));
 
 // ---- 數位敵人（單機練習）：機械蟑螂 ----
-const ENEMY_SRC = { idle: "img/enemy/idle.png", side: "img/enemy/side.png", aim: "img/enemy/aim.png", charge: "img/enemy/charge.png", fire: "img/enemy/fire.png" };
+const ENEMY_SRC = { idle: "img/enemy/idle.png", side: "img/enemy/side.png", aim: "img/enemy/aim.png", charge: "img/enemy/charge.png", fire: "img/enemy/fire.png", hit1: "img/enemy/hit1.png", hit2: "img/enemy/hit2.png", hit3: "img/enemy/hit3.png", down: "img/enemy/down.png" };
 const ENEMY_IMG = {};
 await Promise.all(Object.entries(ENEMY_SRC).map(([k, src]) => new Promise(res => {
   const i = new Image(); i.onload = () => { ENEMY_IMG[k] = i; res(); }; i.onerror = () => res(); i.src = src;
 })));
-const ENEMY_DMG = 150;                                   // 中距離每發傷害（之後可調）
+const ENEMY_DMG = 150;                                   // 敵人攻擊：中距離每發傷害（之後可調）
+const ENEMY_HP = 1000, ENEMY_SHOT_DMG = 100, ENEMY_GRENADE_DMG = 300; // 敵人血量與我方傷害
+const ENEMY_DEATH = [["hit1", 150], ["hit2", 400], ["hit3", 500], ["down", 1e9]];
 const ENEMY_SIZE = 0.5, ENEMY_Y = 0.42;                  // 畫面高度比例、中心位置（中距離）
 const ENEMY_ENTRANCE = [["side", 600], ["idle", 400]];   // 只在出現時播一次
 const ENEMY_CYCLE = [["aim", 400], ["charge", 1000], ["fire", 200], ["idle", 1600]];
@@ -139,18 +141,33 @@ function pickPose(seq, t) {
 }
 function enemyPose(now) {
   const e = S.enemy; if (!e) return null;
+  if (e.dead) return pickPose(ENEMY_DEATH, now - e.deadAt);
+  if (e.hitAt && now - e.hitAt < 150) return "hit1";
   const t = now - e.t0;
   if (t < ENEMY_ENTER_MS) return pickPose(ENEMY_ENTRANCE, t);
   return pickPose(ENEMY_CYCLE, (t - ENEMY_ENTER_MS) % CYCLE_MS);
 }
 // 開火那一幀只扣一次血（每個循環一次）
 function enemyTick(now) {
-  const e = S.enemy; if (!e || S.gameOver) return;
+  const e = S.enemy; if (!e || S.gameOver || e.dead) return;
   const t = now - e.t0; if (t < ENEMY_ENTER_MS) return;
   const cycle = Math.floor((t - ENEMY_ENTER_MS) / CYCLE_MS);
   if (pickPose(ENEMY_CYCLE, (t - ENEMY_ENTER_MS) % CYCLE_MS) === "fire" && cycle !== e.lastFire) {
     e.lastFire = cycle; enemyAttack();
   }
+}
+// 準星（畫面中心）落在敵人範圍內才算命中
+function enemyInCrosshair() {
+  const h = H * ENEMY_SIZE;
+  return Math.abs(H / 2 - H * ENEMY_Y) < h * 0.4; // 敵人置中，只需判斷垂直範圍
+}
+function enemyHit(d) {
+  const e = S.enemy; if (!e || e.dead || S.gameOver) return;
+  S.hits++;
+  const left = Math.max(0, (S.hpMap[PRACTICE_ID] ?? ENEMY_HP) - d);
+  S.hpMap[PRACTICE_ID] = left; updateBars(); showDamage("-" + d);
+  if (left === 0) { e.dead = true; e.deadAt = performance.now(); endGame("機械蟑螂被擊倒，你獲勝！"); }
+  else e.hitAt = performance.now();
 }
 function enemyAttack() {
   if (S.gameOver || S.myHp <= 0) return;
@@ -307,7 +324,7 @@ function rebuildBars() {
   const ids = [S.myId, ...Object.keys(S.hpMap).sort()];
   for (const id of ids) {
     const isMe = id === S.myId;
-    const label = isMe ? S.myName : id === PRACTICE_ID ? "練習靶" : (S.nameMap[id] || ("玩家" + id.slice(-2)));
+    const label = isMe ? S.myName : id === PRACTICE_ID ? (S.enemy ? "機械蟑螂" : "練習靶") : (S.nameMap[id] || ("玩家" + id.slice(-2)));
     const row = document.createElement("div"); row.className = "row";
     const lb = document.createElement("div"); lb.className = "lbl"; lb.textContent = label;
     const tr = document.createElement("div"); tr.className = "track";
@@ -319,8 +336,10 @@ function rebuildBars() {
 }
 function updateBars() {
   for (const id in barFills) {
-    const hp = id === S.myId ? S.myHp : (S.hpMap[id] ?? MAX_HP);
-    barFills[id].style.width = Math.max(0, hp / MAX_HP * 100) + "%";
+    const isEnemy = id === PRACTICE_ID && S.enemy;
+    const hp = id === S.myId ? S.myHp : (S.hpMap[id] ?? (isEnemy ? ENEMY_HP : MAX_HP));
+    const max = id === S.myId ? MAX_HP : (isEnemy ? ENEMY_HP : MAX_HP);
+    barFills[id].style.width = Math.max(0, hp / max * 100) + "%";
   }
 }
 
@@ -397,6 +416,7 @@ function startPractice() {
   S.offline = true; S.room = ""; S.nameMap = {}; S.hpMap = { [PRACTICE_ID]: MAX_HP };
   S.myHp = MAX_HP; S.gameOver = false; fireBtn.disabled = false; grenadeBtn.disabled = false;
   S.enemy = ENEMY_IMG.idle ? { t0: performance.now(), lastFire: -1 } : null;
+  if (S.enemy) S.hpMap[PRACTICE_ID] = ENEMY_HP;
   rebuildBars(); showMessage(S.enemy ? "單機練習：機械蟑螂出現了" : "單機練習：打練習靶");
 }
 
@@ -418,12 +438,14 @@ function fire() {
   S.lastFire = now;
   playShot(); S.shots++;
   throwSlipper();
+  if (S.enemy) { if (enemyInCrosshair()) enemyHit(ENEMY_SHOT_DMG); return; }
   const d = shotDamage();
   if (d > 0) { S.hits++; applyEnemyDamage(d, "-" + d); }
 }
 function playShot() { burst(0.12, 3000, 0.6); }
 function playBoom() { burst(0.5, 400, 0.8); }
 function explode() {
+  if (S.enemy) { playBoom(); shake(); if (enemyInCrosshair()) enemyHit(ENEMY_GRENADE_DMG); else showDamage("臭！"); return; }
   const d = grenadeDamage();
   playBoom(); shake();
   if (d > 0) { S.hits++; applyEnemyDamage(d, "臭！\n-" + d); }

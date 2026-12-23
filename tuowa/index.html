@@ -24,7 +24,6 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 #fire{right:18px;bottom:24px;width:min(120px,30vh);height:min(120px,30vh);font-size:min(22px,4.5vh);background:rgba(229,57,53,.85)}
 #grenade{left:18px;bottom:24px;width:min(96px,24vh);height:min(96px,24vh);font-size:min(15px,3.6vh);background:rgba(67,160,71,.85)}
 #photo{right:88px;top:12px;width:60px;height:60px;font-size:13px}
-#restart{right:158px;top:12px;width:60px;height:60px;font-size:12px}
 #start{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;color:#fff}
 .card{background:#1e3a5f;padding:22px 26px;border-radius:14px;width:min(340px,90vw);text-align:center}
 .card h1{margin:0 0 6px;font-size:28px}
@@ -49,7 +48,6 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 <div id="hud"><div id="bars"></div><div id="msg"></div></div>
 <div id="dmg"></div>
 <button id="photo" class="btn">拍照</button>
-<button id="restart" class="btn">重新<br>開始</button>
 <button id="grenade" class="btn">手雷<br>按住</button>
 <button id="fire" class="btn">射擊</button>
 
@@ -93,7 +91,7 @@ const FLASH = { 50: [0.1, 300], 100: [0.3, 500], 200: [0.5, 1000], 300: [0.7, 20
 const $ = id => document.getElementById(id);
 const video = $("cam"), cv = $("ov"), g = cv.getContext("2d");
 const barsEl = $("bars"), dmgEl = $("dmg"), msgEl = $("msg"), flashEl = $("flash");
-const fireBtn = $("fire"), grenadeBtn = $("grenade"), photoBtn = $("photo"), restartBtn = $("restart");
+const fireBtn = $("fire"), grenadeBtn = $("grenade"), photoBtn = $("photo");
 const startEl = $("start"), statusEl = $("status");
 let W = 0, H = 0, DPR = 1;
 function resize() {
@@ -449,10 +447,6 @@ photoBtn.addEventListener("pointerup", e => {
   if (S.suppressPhoto) S.suppressPhoto = false; else takePhoto();
 });
 photoBtn.addEventListener("pointercancel", () => { S.photoDown = false; S.suppressPhoto = false; });
-restartBtn.addEventListener("pointerdown", e => {
-  e.preventDefault();
-  if (!S.offline && !S.gameOver) showMessage("對戰中不能重新開始"); else restartGame();
-});
 
 // 電腦測試用鍵盤：F 射擊、按住 G 手雷、按住 P 拍照
 let started = false;

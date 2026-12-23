@@ -10,6 +10,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
 #ov{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
 #flash{position:fixed;inset:0;background:#E53935;opacity:0;pointer-events:none}
+#flashBlue{position:fixed;inset:0;background:#3EA6FF;opacity:0;pointer-events:none}
 #bars{color:#E9FBFF;font-size:14px;pointer-events:none}
 .row{display:flex;align-items:center;margin-bottom:12px}
 .lbl{width:72px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -47,6 +48,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 <video id="cam" autoplay playsinline muted></video>
 <canvas id="ov"></canvas>
 <div id="flash"></div>
+<div id="flashBlue"></div>
 <div id="hud"><div id="bars"></div><div id="msg"></div></div>
 <div id="dmg"></div>
 <button id="recBtn" class="btn">錄影</button>
@@ -119,6 +121,49 @@ await Promise.all(Object.entries(IMG_SRC).map(([k, src]) => new Promise(res => {
   const i = new Image(); i.onload = () => { IMG[k] = i; res(); }; i.onerror = () => res(); i.src = src;
 })));
 
+// ---- 數位敵人（單機練習）：機械蟑螂 ----
+const ENEMY_SRC = { idle: "img/enemy/idle.png", side: "img/enemy/side.png", aim: "img/enemy/aim.png", charge: "img/enemy/charge.png", fire: "img/enemy/fire.png" };
+const ENEMY_IMG = {};
+await Promise.all(Object.entries(ENEMY_SRC).map(([k, src]) => new Promise(res => {
+  const i = new Image(); i.onload = () => { ENEMY_IMG[k] = i; res(); }; i.onerror = () => res(); i.src = src;
+})));
+const ENEMY_DMG = 150;                                   // 中距離每發傷害（之後可調）
+const ENEMY_SIZE = 0.5, ENEMY_Y = 0.42;                  // 畫面高度比例、中心位置（中距離）
+const ENEMY_ENTRANCE = [["side", 600], ["idle", 400]];   // 只在出現時播一次
+const ENEMY_CYCLE = [["aim", 400], ["charge", 1000], ["fire", 200], ["idle", 1600]];
+const ENEMY_ENTER_MS = ENEMY_ENTRANCE.reduce((a, [, ms]) => a + ms, 0);
+const CYCLE_MS = ENEMY_CYCLE.reduce((a, [, ms]) => a + ms, 0);
+function pickPose(seq, t) {
+  for (const [name, ms] of seq) { if (t < ms) return name; t -= ms; }
+  return seq[seq.length - 1][0];
+}
+function enemyPose(now) {
+  const e = S.enemy; if (!e) return null;
+  const t = now - e.t0;
+  if (t < ENEMY_ENTER_MS) return pickPose(ENEMY_ENTRANCE, t);
+  return pickPose(ENEMY_CYCLE, (t - ENEMY_ENTER_MS) % CYCLE_MS);
+}
+// 開火那一幀只扣一次血（每個循環一次）
+function enemyTick(now) {
+  const e = S.enemy; if (!e || S.gameOver) return;
+  const t = now - e.t0; if (t < ENEMY_ENTER_MS) return;
+  const cycle = Math.floor((t - ENEMY_ENTER_MS) / CYCLE_MS);
+  if (pickPose(ENEMY_CYCLE, (t - ENEMY_ENTER_MS) % CYCLE_MS) === "fire" && cycle !== e.lastFire) {
+    e.lastFire = cycle; enemyAttack();
+  }
+}
+function enemyAttack() {
+  if (S.gameOver || S.myHp <= 0) return;
+  S.myHp = Math.max(0, S.myHp - ENEMY_DMG);
+  flashBlue(); showDamage("-" + ENEMY_DMG); updateBars();
+  if (S.myHp === 0) endGame("你被擊倒了");
+}
+function flashBlue() {
+  const el = $("flashBlue");
+  el.style.transition = "none"; el.style.opacity = 0.55;
+  void el.offsetHeight;
+  el.style.transition = "opacity 500ms linear"; el.style.opacity = 0;
+}
 let detector = null;
 async function loadDetector() {
   const fs = await FilesetResolver.forVisionTasks(WASM_URL);
@@ -192,6 +237,8 @@ function drawCentered(img, cx, cy, h) {
 }
 function drawFrame(now) {
   g.clearRect(0, 0, W, H);
+  const pose = enemyPose(now);
+  if (pose && ENEMY_IMG[pose]) drawCentered(ENEMY_IMG[pose], W / 2, H * ENEMY_Y, H * ENEMY_SIZE);
   if (A.slipHold) { const r = slipHoldRect(); g.drawImage(IMG.slipHold, r.x, r.y, r.w, r.h); }
   if (A.holdSock) { const r = sockHoldRect(); g.drawImage(IMG.sockHold, r.x, r.y, r.w, r.h); }
   if (A.sock) {
@@ -327,6 +374,7 @@ function endGame(t) {
 }
 
 function enterRoom(code) {
+  S.enemy = null;
   if (S.client) { S.client.end(true); S.client = null; }
   S.room = code || "0000"; S.offline = false;
   S.hpMap = {}; S.nameMap = {}; S.seen = {}; S.myHp = MAX_HP; S.gameOver = false;
@@ -348,7 +396,8 @@ function startPractice() {
   if (S.client) { S.client.end(true); S.client = null; }
   S.offline = true; S.room = ""; S.nameMap = {}; S.hpMap = { [PRACTICE_ID]: MAX_HP };
   S.myHp = MAX_HP; S.gameOver = false; fireBtn.disabled = false; grenadeBtn.disabled = false;
-  rebuildBars(); showMessage("單機練習：打練習靶");
+  S.enemy = ENEMY_IMG.idle ? { t0: performance.now(), lastFire: -1 } : null;
+  rebuildBars(); showMessage(S.enemy ? "單機練習：機械蟑螂出現了" : "單機練習：打練習靶");
 }
 
 // ---- 射擊、手雷、拍照（按鍵邏輯與 Android 相同） ----
@@ -487,7 +536,7 @@ setInterval(() => {
 }, 2000);
 
 function frame(now) {
-  tickAnims(now); detectTick(now); drawFrame(now);
+  tickAnims(now); detectTick(now); enemyTick(now); drawFrame(now);
   requestAnimationFrame(frame);
 }
 

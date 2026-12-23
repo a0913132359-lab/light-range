@@ -152,8 +152,10 @@ function enemyTick(now) {
   const e = S.enemy; if (!e || S.gameOver || e.dead) return;
   const t = now - e.t0; if (t < ENEMY_ENTER_MS) return;
   const cycle = Math.floor((t - ENEMY_ENTER_MS) / CYCLE_MS);
-  if (pickPose(ENEMY_CYCLE, (t - ENEMY_ENTER_MS) % CYCLE_MS) === "fire" && cycle !== e.lastFire) {
-    e.lastFire = cycle; enemyAttack();
+  const pose = pickPose(ENEMY_CYCLE, (t - ENEMY_ENTER_MS) % CYCLE_MS);
+  if (pose === "charge" && e.lastCharge !== cycle) { e.lastCharge = cycle; playEnemyCharge(); }
+  if (pose === "fire" && cycle !== e.lastFire) {
+    e.lastFire = cycle; playEnemyFire(); enemyAttack();
   }
 }
 // 與多人模式 shotDamage() 相同：頭 200、身體中央 100、其他 50；準星不在敵人範圍內為 0
@@ -307,6 +309,21 @@ function burst(dur, freq, vol) {
   src.connect(f).connect(gn); gn.connect(a.destination); if (recDest) gn.connect(recDest);
   src.start();
 }
+
+// 敵人音效（程式合成，不需要音檔，也沒有授權問題）
+function sweep(type, f0, f1, dur, vol) {
+  const a = audioCtx(), t0 = a.currentTime;
+  const o = a.createOscillator(), gn = a.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+  gn.gain.setValueAtTime(0.0001, t0);
+  gn.gain.exponentialRampToValueAtTime(vol, t0 + 0.02);
+  gn.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(gn); gn.connect(a.destination); if (recDest) gn.connect(recDest);
+  o.start(t0); o.stop(t0 + dur + 0.05);
+}
+function playEnemyCharge() { sweep("sawtooth", 180, 900, 1.0, 0.08); }  // 蓄能：音調逐漸升高
+function playEnemyFire() { sweep("sawtooth", 1400, 160, 0.22, 0.18); }   // 開火：短促往下掃
 
 // ---- 畫面效果 ----
 let dmgTimer = 0;

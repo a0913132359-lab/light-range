@@ -523,6 +523,12 @@ function loadDetectorBg() {
 }
 async function start(mode) {
   if (busy || started) return;
+  // 全螢幕必須在點擊當下要求（瀏覽器限制），所以放在所有 await 之前
+  if (!document.fullscreenElement) {
+    try { await document.documentElement.requestFullscreen(); }
+    catch (e) { /* 不支援或被拒絕就照常進行，選單裡還可以再開 */ }
+    try { await screen.orientation.lock("landscape"); } catch (e) { /* 部分手機不允許鎖定方向 */ }
+  }
   busy = true; setBtns(false); audioCtx();
   try {
     if (!camReady) {

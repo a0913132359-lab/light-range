@@ -127,8 +127,8 @@ const ENEMY_IMG = {};
 await Promise.all(Object.entries(ENEMY_SRC).map(([k, src]) => new Promise(res => {
   const i = new Image(); i.onload = () => { ENEMY_IMG[k] = i; res(); }; i.onerror = () => res(); i.src = src;
 })));
-const ENEMY_DMG = 150;                                   // 敵人攻擊：中距離每發傷害（之後可調）
-const ENEMY_HP = 1000, ENEMY_SHOT_DMG = 100, ENEMY_GRENADE_DMG = 300; // 敵人血量與我方傷害
+const ENEMY_DMG = 100;                                   // 敵人攻擊：與多人模式命中身體的傷害相同
+const ENEMY_HP = MAX_HP;                                 // 血量與多人模式相同（2000）
 const ENEMY_DEATH = [["hit1", 150], ["hit2", 400], ["hit3", 500], ["down", 1e9]];
 const ENEMY_SIZE = 0.5, ENEMY_Y = 0.42;                  // 畫面高度比例、中心位置（中距離）
 const ENEMY_ENTRANCE = [["side", 600], ["idle", 400]];   // 只在出現時播一次
@@ -156,10 +156,20 @@ function enemyTick(now) {
     e.lastFire = cycle; enemyAttack();
   }
 }
-// 準星（畫面中心）落在敵人範圍內才算命中
-function enemyInCrosshair() {
-  const h = H * ENEMY_SIZE;
-  return Math.abs(H / 2 - H * ENEMY_Y) < h * 0.4; // 敵人置中，只需判斷垂直範圍
+// 與多人模式 shotDamage() 相同：頭 200、身體中央 100、其他 50；準星不在敵人範圍內為 0
+function enemyShotDamage() {
+  const h = H * ENEMY_SIZE, w = h;
+  const l = W / 2 - w / 2, t = H * ENEMY_Y - h / 2, r = l + w, b = t + h;
+  const cx = W / 2, cy = H / 2;
+  if (cx < l || cx > r || cy < t || cy > b) return 0;
+  if (cy < t + h * 0.25) return 200;
+  return (cx > l + w * 0.2 && cx < r - w * 0.2) ? 100 : 50;
+}
+// 與多人模式 grenadeDamage() 相同：依距離畫面中心的遠近 500、300、100
+function enemyGrenadeDamage() {
+  const cx = W / 2, cy = H / 2, max = Math.hypot(W / 2, H / 2);
+  const dist = Math.hypot(W / 2 - cx, H * ENEMY_Y - cy) / max;
+  return dist < 0.33 ? 500 : dist < 0.66 ? 300 : 100;
 }
 function enemyHit(d) {
   const e = S.enemy; if (!e || e.dead || S.gameOver) return;
@@ -438,14 +448,14 @@ function fire() {
   S.lastFire = now;
   playShot(); S.shots++;
   throwSlipper();
-  if (S.enemy) { if (enemyInCrosshair()) enemyHit(ENEMY_SHOT_DMG); return; }
+  if (S.enemy) { const d = enemyShotDamage(); if (d > 0) enemyHit(d); return; }
   const d = shotDamage();
   if (d > 0) { S.hits++; applyEnemyDamage(d, "-" + d); }
 }
 function playShot() { burst(0.12, 3000, 0.6); }
 function playBoom() { burst(0.5, 400, 0.8); }
 function explode() {
-  if (S.enemy) { playBoom(); shake(); if (enemyInCrosshair()) enemyHit(ENEMY_GRENADE_DMG); else showDamage("臭！"); return; }
+  if (S.enemy) { playBoom(); shake(); enemyHit(enemyGrenadeDamage()); return; }
   const d = grenadeDamage();
   playBoom(); shake();
   if (d > 0) { S.hits++; applyEnemyDamage(d, "臭！\n-" + d); }

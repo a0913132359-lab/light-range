@@ -23,7 +23,9 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 .btn:disabled{opacity:.4}
 #fire{right:18px;bottom:24px;width:min(120px,30vh);height:min(120px,30vh);font-size:min(22px,4.5vh);background:rgba(229,57,53,.85)}
 #grenade{left:18px;bottom:24px;width:min(96px,24vh);height:min(96px,24vh);font-size:min(15px,3.6vh);background:rgba(67,160,71,.85)}
-#photo{right:88px;top:12px;width:60px;height:60px;font-size:13px}
+#photo{right:18px;top:12px;width:60px;height:60px;font-size:13px}
+#recBtn{right:88px;top:12px;width:60px;height:60px;font-size:13px}
+#recBtn.on{background:#C62828}
 #start{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;color:#fff}
 .card{background:#1e3a5f;padding:22px 26px;border-radius:14px;width:min(340px,90vw);text-align:center}
 .card h1{margin:0 0 6px;font-size:28px}
@@ -32,7 +34,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 .card button{width:100%;padding:12px;font-size:16px;border:none;border-radius:8px;margin-top:8px;color:#fff;background:#43A047}
 .card button.sec{background:#546E7A}
 .card button:disabled{opacity:.5}
-#menu{right:18px;top:12px;width:60px;height:60px;border-radius:50%;padding:0;font-size:13px;background:rgba(30,58,95,.8)}
+#menu{right:158px;top:12px;width:60px;height:60px;border-radius:50%;padding:0;font-size:13px;background:rgba(30,58,95,.8)}
 .panel{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50}
 .panel[hidden]{display:none}
 .card h2{margin:0 0 8px;font-size:22px}
@@ -47,6 +49,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 <div id="flash"></div>
 <div id="hud"><div id="bars"></div><div id="msg"></div></div>
 <div id="dmg"></div>
+<button id="recBtn" class="btn">錄影</button>
 <button id="photo" class="btn">拍照</button>
 <button id="grenade" class="btn">手雷<br>按住</button>
 <button id="fire" class="btn">射擊</button>
@@ -69,7 +72,6 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 <div id="menuPanel" class="panel" hidden><div class="card">
   <h2>選單</h2>
   <button id="fsBtn">全螢幕</button>
-  <button id="recBtn" class="sec">開始錄影</button>
   <button id="menuRestart" class="sec">重新開始</button>
   <button id="leave" class="sec">退出遊戲</button>
   <button id="menuClose" class="sec">關閉</button>
@@ -586,7 +588,7 @@ function recDraw() {
   }
 }
 function recLoop() { if (!rec) return; recDraw(); recRAF = requestAnimationFrame(recLoop); }
-function updateRecLabel() { $("recBtn").textContent = rec ? "停止錄影" : "開始錄影"; }
+function updateRecLabel() { const b = $("recBtn"); b.textContent = rec ? "停止" : "錄影"; b.classList.toggle("on", !!rec); }
 async function startRec() {
   if (rec) return;
   const a = audioCtx();
@@ -627,7 +629,7 @@ function cleanupRec() {
   recDest = null; recCanvas = null; recCtx = null;
   updateRecLabel();
 }
-$("recBtn").addEventListener("click", () => { $("menuPanel").hidden = true; if (rec) stopRec(); else startRec(); });
+$("recBtn").addEventListener("click", () => { if (rec) stopRec(); else startRec(); });
 
 // 選單：全螢幕、重新開始、離開房間
 function leaveRoom() {

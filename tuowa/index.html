@@ -575,7 +575,12 @@ function restartGame() {
   for (const k in S.hpMap) S.hpMap[k] = MAX_HP;
   S.shots = 0; S.hits = 0; S.gameOver = false;
   fireBtn.disabled = false; grenadeBtn.disabled = false;
-  updateBars(); sendState(); showMessage("重新開始");
+  if (S.offline && ENEMY_IMG.idle) {   // 單機：重新生成機械蟑螂（舊的已倒下狀態一併清除）
+    S.enemy = { t0: performance.now(), lastFire: -1 };
+    S.hpMap[PRACTICE_ID] = ENEMY_HP; S.heal = null;
+    rebuildBars();
+  }
+  updateBars(); sendState(); showMessage(S.enemy ? "重新開始：機械蟑螂再次出現" : "重新開始");
 }
 
 // 觸控

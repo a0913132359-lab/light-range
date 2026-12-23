@@ -36,6 +36,9 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 .panel{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50}
 .panel[hidden]{display:none}
 .card h2{margin:0 0 8px;font-size:22px}
+.warn{background:#FFF3CD;color:#5a3e00;padding:10px 12px;border-radius:8px;font-size:14px;margin:10px 0;text-align:left;line-height:1.5}
+.warn[hidden]{display:none}
+.warn button{margin-top:6px;padding:6px 10px;font-size:13px;background:#8d6e00;border-radius:6px}
 </style>
 </head>
 <body>
@@ -53,6 +56,11 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 <div id="start"><div class="card">
   <h1>拖襪特攻隊</h1>
   <p>射擊丟藍白拖，按住手雷投襪子。兩支手機輸入同一個房號就能對戰。</p>
+  <div id="inapp" class="warn" hidden>
+    ⚠️ 你目前是在 LINE、Facebook 或 Instagram 內建瀏覽器中開啟，這類瀏覽器通常無法使用鏡頭。<br>
+    請改用手機的 Chrome 或 Safari 開啟：點右上角 ⋮ 或 ⋯ →「在瀏覽器開啟」，或複製網址貼到 Chrome。
+    <br><button id="copyUrl">複製網址</button>
+  </div>
   <input id="room" inputmode="numeric" placeholder="輸入房號" value="0000">
   <button id="enter">進入房間</button>
   <button id="practice" class="sec">單機練習</button>
@@ -488,6 +496,13 @@ function frame(now) {
 }
 
 let camReady = false, loopRunning = false, busy = false, detecting = false;
+const IN_APP = /Line\/|FBAN|FBAV|Instagram|MicroMessenger|Messenger/i.test(navigator.userAgent);
+if (IN_APP) $("inapp").hidden = false;
+$("copyUrl").addEventListener("click", () => {
+  navigator.clipboard.writeText(location.href)
+    .then(() => { statusEl.textContent = "已複製網址，請貼到 Chrome 或 Safari 開啟"; })
+    .catch(() => { statusEl.textContent = "複製失敗，請手動複製網址列的網址"; });
+});
 const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
 function setBtns(on) { $("enter").disabled = !on; $("practice").disabled = !on; }
 function camErrText(e) {
@@ -514,9 +529,9 @@ async function start(mode) {
       statusEl.textContent = "開啟鏡頭…（若出現權限要求請按允許）";
       try { await withTimeout(startCamera(), 20000, "逾時"); camReady = true; }
       catch (e) {
-        statusEl.textContent = e.message === "逾時"
+        statusEl.textContent = (e.message === "逾時"
           ? "鏡頭開啟逾時：請確認已允許相機權限，並關閉其他開著遊戲的分頁"
-          : camErrText(e);
+          : camErrText(e)) + (IN_APP ? "（你在 App 內建瀏覽器中，請改用 Chrome 或 Safari 開啟）" : "");
         setBtns(true); return;
       }
     }

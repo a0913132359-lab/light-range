@@ -201,9 +201,6 @@ function drawFrame(now) {
     const t = Math.min(1, (now - A.slip.start) / SLIPPER_FLIGHT_MS);
     drawCentered(IMG.slipThrow, A.slip.sx + (W / 2 - A.slip.sx) * t, A.slip.sy + (H / 2 - A.slip.sy) * t, H * 0.40 * (1 - 0.6 * t));
   }
-  g.strokeStyle = "#FF0000"; g.lineWidth = 5; g.beginPath();
-  g.moveTo(W / 2 - 18, H / 2); g.lineTo(W / 2 + 18, H / 2);
-  g.moveTo(W / 2, H / 2 - 18); g.lineTo(W / 2, H / 2 + 18); g.stroke();
 }
 function tickAnims(now) {
   if (A.sock && now - A.sock.start >= GRENADE_FUSE_MS) { A.sock = null; explode(); }

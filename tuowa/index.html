@@ -77,6 +77,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 <div id="menuPanel" class="panel" hidden><div class="card">
   <h2>選單</h2>
   <button id="fsBtn">全螢幕</button>
+  <button id="menuPause" class="sec">暫停</button>
+  <button id="menuResume" class="sec">繼續</button>
   <button id="menuRestart" class="sec">重新開始</button>
   <button id="leave" class="sec">退出遊戲</button>
   <button id="menuClose" class="sec">關閉</button>
@@ -115,7 +117,7 @@ const S = {
   gameOver: false, myHp: MAX_HP, grenadeStock: 1, grenadeReloadAt: 0,
   grenadeHeld: false, grenadeDown: false, photoDown: false, suppressPhoto: false,
   shots: 0, hits: 0, lastFire: 0, seen: {},
-  enemies: [], kills: 0, spawned: 0, bossSpawned: false, nextSpawnAt: 0, healNextAt: 0
+  enemies: [], kills: 0, spawned: 0, bossSpawned: false, userPaused: false, nextSpawnAt: 0, healNextAt: 0
 };
 
 // ---- 圖片與偵測模型 ----
@@ -426,6 +428,11 @@ function drawFrame(animNow) {
   const now = clock();
   g.clearRect(0, 0, W, H);
   if (S.enemy) drawRadar();
+  if (S.userPaused) {
+    g.fillStyle = "rgba(0,0,0,0.55)"; g.fillRect(0, 0, W, H);
+    g.font = "bold 40px 'Noto Sans TC', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillStyle = "#FFFFFF"; g.fillText("已暫停", W / 2, H / 2); g.textAlign = "left";
+  }
   if (S.enemy) {
     for (const e of [...S.enemies].sort((p, q) => p.scale - q.scale)) {   // 遠的先畫，近的蓋在上面
       if (Math.abs(enemyDx(e)) > FOV / 2 + 15) continue;   // 完全看不到的不畫
@@ -647,7 +654,7 @@ function applyEnemyDamage(d, label) {
   }
 }
 function fire() {
-  if (S.gameOver) return;
+  if (S.gameOver || S.userPaused) return;
   const now = performance.now();
   if (now - S.lastFire < FIRE_INTERVAL_MS) return;
   S.lastFire = now;
@@ -680,7 +687,7 @@ function grenadeReady() {
 }
 function cooldownLeft() { return Math.max(0, Math.ceil((S.grenadeReloadAt - performance.now()) / 1000)); }
 function grenadePress() {
-  if (S.gameOver || S.grenadeHeld) return;
+  if (S.gameOver || S.grenadeHeld || S.userPaused) return;
   if (!grenadeReady()) { showMessage("手雷冷卻中，還剩 " + cooldownLeft() + " 秒"); return; }
   S.grenadeHeld = true; A.holdSock = true; showMessage("左手預備，放開投出");
 }
@@ -787,7 +794,7 @@ setInterval(() => {
 function pauseTick(now) {
   if (lastTick && now - lastTick > 500 && !pausedAt) pausedMs += now - lastTick;   // 切到別的畫面回來
   lastTick = now;
-  const hold = S.enemy && !$("menuPanel").hidden;
+  const hold = S.enemy && (!$("menuPanel").hidden || S.userPaused);
   if (hold && !pausedAt) pausedAt = now;
   else if (!hold && pausedAt) { pausedMs += now - pausedAt; pausedAt = 0; }
 }
@@ -990,6 +997,15 @@ $("menu").addEventListener("pointerdown", e => {
 // 點選單外面的灰色區域也會關閉
 $("menuPanel").addEventListener("pointerdown", e => { if (e.target === $("menuPanel")) $("menuPanel").hidden = true; });
 $("menuClose").addEventListener("click", () => { $("menuPanel").hidden = true; });
+// 暫停：遊戲時間停住，畫面顯示「已暫停」；繼續後從停住的地方接著玩
+function setPaused(on) {
+  if (!S.enemy || S.gameOver) { showMessage("目前不能暫停"); return; }
+  S.userPaused = on;
+  $("menuPanel").hidden = true;
+  showMessage(on ? "已暫停" : "繼續遊戲");
+}
+$("menuPause").addEventListener("click", () => setPaused(true));
+$("menuResume").addEventListener("click", () => setPaused(false));
 $("menuRestart").addEventListener("click", () => {
   $("menuPanel").hidden = true;
   if (!S.offline && !S.gameOver) showMessage("對戰中不能重新開始"); else restartGame();

@@ -111,7 +111,8 @@ const S = {
   nameMap: {}, hpMap: {}, room: "", client: null, offline: true,
   gameOver: false, myHp: MAX_HP, grenadeStock: 1, grenadeReloadAt: 0,
   grenadeHeld: false, grenadeDown: false, photoDown: false, suppressPhoto: false,
-  shots: 0, hits: 0, lastFire: 0, seen: {}
+  shots: 0, hits: 0, lastFire: 0, seen: {},
+  enemies: [], kills: 0, spawned: 0, nextSpawnAt: 0, healNextAt: 0
 };
 
 // ---- 圖片與偵測模型 ----
@@ -121,7 +122,7 @@ await Promise.all(Object.entries(IMG_SRC).map(([k, src]) => new Promise(res => {
   const i = new Image(); i.onload = () => { IMG[k] = i; res(); }; i.onerror = () => res(); i.src = src;
 })));
 
-// ---- 數位敵人（單機練習）：機械蟑螂 ----
+// ---- 數位敵人（小強試煉）：多隻機械小強，位置由視角（陀螺儀）決定 ----
 const ENEMY_SRC = { idle: "img/enemy/idle.png", side: "img/enemy/side.png", aim: "img/enemy/aim.png", charge: "img/enemy/charge.png", fire: "img/enemy/fire.png", hit1: "img/enemy/hit1.png", hit2: "img/enemy/hit2.png", hit3: "img/enemy/hit3.png", down: "img/enemy/down.png", heal: "img/enemy/heal.png" };
 const ENEMY_IMG = {};
 await Promise.all(Object.entries(ENEMY_SRC).map(([k, src]) => new Promise(res => {
@@ -135,51 +136,82 @@ const ENEMY_ENTRANCE = [["side", 600], ["idle", 400]];   // 只在出現時播�
 const ENEMY_CYCLE = [["aim", 400], ["charge", 1000], ["fire", 200], ["idle", 1600]];
 const ENEMY_ENTER_MS = ENEMY_ENTRANCE.reduce((a, [, ms]) => a + ms, 0);
 const CYCLE_MS = ENEMY_CYCLE.reduce((a, [, ms]) => a + ms, 0);
+const FOV = 70;                                          // 畫面水平可見角度（度），目前為假設值，手機實測後可調
+const ENEMY_MAX_ON = 3, ENEMY_SPAWN_MS = 7000, KILLS_TO_WIN = 5;   // 同時最多 3 隻；擊倒 5 隻通關（暫定）
+const DEAD_LINGER_MS = 1600;
+const V = { yaw: 0, yaw0: null, listening: false };      // 視角（度）；yaw 變大 = 往右看
+const wrapDeg = d => ((d + 540) % 360) - 180;
 function pickPose(seq, t) {
   for (const [name, ms] of seq) { if (t < ms) return name; t -= ms; }
   return seq[seq.length - 1][0];
 }
-function enemyPose(now) {
-  const e = S.enemy; if (!e) return null;
+const enemyDx = e => wrapDeg(e.yaw - V.yaw);             // 敵人相對視角的水平角度
+const enemyVisible = e => Math.abs(enemyDx(e)) < FOV / 2;
+const enemyScreenX = e => W / 2 + enemyDx(e) / (FOV / 2) * (W / 2);
+function enemyBox(e) {
+  const h = H * ENEMY_SIZE, ref = ENEMY_IMG.idle || { naturalWidth: 1, naturalHeight: 1 };
+  const w = h * ref.naturalWidth / ref.naturalHeight, cx = enemyScreenX(e), cy = H * ENEMY_Y;
+  return { l: cx - w / 2, r: cx + w / 2, t: cy - h / 2, b: cy + h / 2, w, h };
+}
+function randomFarYaw() {
+  for (let i = 0; i < 30; i++) {
+    const y = wrapDeg(V.yaw + (Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 110));
+    if (S.enemies.every(e => e.dead || Math.abs(wrapDeg(e.yaw - y)) > 35)) return y;
+  }
+  return wrapDeg(V.yaw + 150);
+}
+function spawnEnemy(now, yaw) {
+  S.enemies.push({ yaw: yaw ?? randomFarYaw(), t0: now, lastCharge: -1, lastFire: -1, hp: ENEMY_HP, hitAt: 0, dead: false, deadAt: 0 });
+  S.spawned++;
+}
+function enemyPose(e, now) {
   if (e.dead) return pickPose(ENEMY_DEATH, now - e.deadAt);
   if (e.hitAt && now - e.hitAt < 150) return "hit1";
   const t = now - e.t0;
   if (t < ENEMY_ENTER_MS) return pickPose(ENEMY_ENTRANCE, t);
   return pickPose(ENEMY_CYCLE, (t - ENEMY_ENTER_MS) % CYCLE_MS);
 }
-// 開火那一幀只扣一次血（每個循環一次）
+// 每隻敵人各自循環；開火那一刻，只有視角內的敵人會攻擊到你（閃避）
 function enemyTick(now) {
-  const e = S.enemy; if (!e || S.gameOver || e.dead) return;
-  const t = now - e.t0; if (t < ENEMY_ENTER_MS) return;
-  const cycle = Math.floor((t - ENEMY_ENTER_MS) / CYCLE_MS);
-  const pose = pickPose(ENEMY_CYCLE, (t - ENEMY_ENTER_MS) % CYCLE_MS);
-  if (pose === "charge" && e.lastCharge !== cycle) { e.lastCharge = cycle; playEnemyCharge(); }
-  if (pose === "fire" && cycle !== e.lastFire) {
-    e.lastFire = cycle; playEnemyFire(); enemyAttack();
+  if (!S.enemy || S.gameOver) return;
+  if (S.spawned < KILLS_TO_WIN && S.enemies.filter(e => !e.dead).length < ENEMY_MAX_ON && now >= S.nextSpawnAt) {
+    spawnEnemy(now); S.nextSpawnAt = now + ENEMY_SPAWN_MS;
+  }
+  S.enemies = S.enemies.filter(e => !e.dead || now - e.deadAt < DEAD_LINGER_MS);
+  for (const e of S.enemies) {
+    if (e.dead) continue;
+    const t = now - e.t0; if (t < ENEMY_ENTER_MS) continue;
+    const cycle = Math.floor((t - ENEMY_ENTER_MS) / CYCLE_MS);
+    const pose = pickPose(ENEMY_CYCLE, (t - ENEMY_ENTER_MS) % CYCLE_MS);
+    if (pose === "charge" && e.lastCharge !== cycle) { e.lastCharge = cycle; playEnemyCharge(); }
+    if (pose === "fire" && cycle !== e.lastFire) {
+      e.lastFire = cycle; playEnemyFire();
+      if (enemyVisible(e)) enemyAttack(); else showMessage("閃開了！");
+    }
   }
 }
 // 與多人模式 shotDamage() 相同：頭 200、身體中央 100、其他 50；準星不在敵人範圍內為 0
-function enemyShotDamage() {
-  const h = H * ENEMY_SIZE, w = h;
-  const l = W / 2 - w / 2, t = H * ENEMY_Y - h / 2, r = l + w, b = t + h;
-  const cx = W / 2, cy = H / 2;
-  if (cx < l || cx > r || cy < t || cy > b) return 0;
-  if (cy < t + h * 0.25) return 200;
-  return (cx > l + w * 0.2 && cx < r - w * 0.2) ? 100 : 50;
+function enemyShotDamage(e) {
+  const b = enemyBox(e), cx = W / 2, cy = H / 2;
+  if (cx < b.l || cx > b.r || cy < b.t || cy > b.b) return 0;
+  if (cy < b.t + b.h * 0.25) return 200;
+  return (cx > b.l + b.w * 0.2 && cx < b.r - b.w * 0.2) ? 100 : 50;
 }
 // 與多人模式 grenadeDamage() 相同：依距離畫面中心的遠近 500、300、100
-function enemyGrenadeDamage() {
+function enemyGrenadeDamage(e) {
   const cx = W / 2, cy = H / 2, max = Math.hypot(W / 2, H / 2);
-  const dist = Math.hypot(W / 2 - cx, H * ENEMY_Y - cy) / max;
+  const dist = Math.hypot(enemyScreenX(e) - cx, H * ENEMY_Y - cy) / max;
   return dist < 0.33 ? 500 : dist < 0.66 ? 300 : 100;
 }
-function enemyHit(d) {
-  const e = S.enemy; if (!e || e.dead || S.gameOver) return;
+function enemyHit(e, d) {
+  if (e.dead || S.gameOver) return;
   S.hits++;
-  const left = Math.max(0, (S.hpMap[PRACTICE_ID] ?? ENEMY_HP) - d);
-  S.hpMap[PRACTICE_ID] = left; updateBars(); showDamage("-" + d);
-  if (left === 0) { e.dead = true; e.deadAt = performance.now(); endGame("機械蟑螂被擊倒，你獲勝！"); }
-  else e.hitAt = performance.now();
+  e.hp = Math.max(0, e.hp - d); showDamage("-" + d); updateBars();
+  if (e.hp === 0) {
+    e.dead = true; e.deadAt = performance.now(); S.kills++;
+    if (S.kills >= KILLS_TO_WIN) endGame("通關！擊倒 " + KILLS_TO_WIN + " 隻機械小強");
+    else showMessage("擊倒一隻！還剩 " + (KILLS_TO_WIN - S.kills) + " 隻");
+  } else e.hitAt = performance.now();
 }
 function enemyAttack() {
   if (S.gameOver || S.myHp <= 0) return;
@@ -193,6 +225,22 @@ function flashBlue() {
   void el.offsetHeight;
   el.style.transition = "opacity 500ms linear"; el.style.opacity = 0;
 }
+// 陀螺儀：手機轉向時更新視角；電腦測試可用左右方向鍵
+function onOrient(ev) {
+  if (ev.alpha == null) return;
+  if (V.yaw0 === null) V.yaw0 = ev.alpha;
+  V.yaw = -wrapDeg(ev.alpha - V.yaw0);   // 方向待手機實測，若相反只需改這一行的負號
+}
+function requestGyro() {
+  const DOE = window.DeviceOrientationEvent;
+  if (!DOE || V.listening) return;
+  const go = () => { V.listening = true; window.addEventListener("deviceorientation", onOrient); };
+  if (typeof DOE.requestPermission === "function") DOE.requestPermission().then(r => { if (r === "granted") go(); }).catch(() => {});
+  else go();
+}
+window.addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft") V.yaw -= 5; else if (e.key === "ArrowRight") V.yaw += 5;
+});
 let detector = null;
 async function loadDetector() {
   const fs = await FilesetResolver.forVisionTasks(WASM_URL);
@@ -267,14 +315,13 @@ function drawCentered(img, cx, cy, h) {
 // ---- 回血道具（羊乳瓶）：隨機出現，射中即補血，過一段時間消失 ----
 const HEAL_AMT = 300, HEAL_EVERY_MS = 12000, HEAL_LIFE_MS = 6000;
 function healTick(now) {
-  const e = S.enemy;
-  if (!e || S.gameOver || e.dead || !ENEMY_IMG.heal) { S.heal = null; return; }
+  if (!S.enemy || S.gameOver || !ENEMY_IMG.heal || !S.enemies.some(e => !e.dead)) { S.heal = null; return; }
   if (S.heal) {
-    if (now - S.heal.t0 >= HEAL_LIFE_MS) { S.heal = null; e.healNextAt = now + HEAL_EVERY_MS; }
+    if (now - S.heal.t0 >= HEAL_LIFE_MS) { S.heal = null; S.healNextAt = now + HEAL_EVERY_MS; }
     return;
   }
-  if (!e.healNextAt) e.healNextAt = now + HEAL_EVERY_MS;
-  if (now >= e.healNextAt) {
+  if (!S.healNextAt) S.healNextAt = now + HEAL_EVERY_MS;
+  if (now >= S.healNextAt) {
     S.heal = { x: W * (0.2 + Math.random() * 0.6), y: H * (0.62 + Math.random() * 0.15), t0: now };
   }
 }
@@ -289,25 +336,44 @@ function healHit() {
 }
 function healPlayer() {
   S.myHp = Math.min(MAX_HP, S.myHp + HEAL_AMT);
-  S.heal = null; if (S.enemy) S.enemy.healNextAt = performance.now() + HEAL_EVERY_MS;
+  S.heal = null; S.healNextAt = performance.now() + HEAL_EVERY_MS;
   updateBars(); showDamage("+" + HEAL_AMT);
 }
 
-// 敵人頭上的血條：紅色、白色邊框，不顯示數字；倒下後隱藏
-function drawEnemyBar() {
-  const e = S.enemy; if (!e || e.dead) return;
-  const hp = S.hpMap[PRACTICE_ID] ?? ENEMY_HP;
+// 敵人頭上的血條：紅色、白色邊框，不顯示數字
+function drawEnemyBar(e, cx) {
   const h = H * ENEMY_SIZE, bw = h * 0.5, bh = 14;
-  const x = W / 2 - bw / 2, y = H * ENEMY_Y - h / 2 - bh - 10;
+  const x = cx - bw / 2, y = H * ENEMY_Y - h / 2 - bh - 10;
   g.fillStyle = "rgba(0,0,0,0.6)"; g.fillRect(x, y, bw, bh);
-  g.fillStyle = "#E53935"; g.fillRect(x, y, bw * Math.max(0, hp / ENEMY_HP), bh);
+  g.fillStyle = "#E53935"; g.fillRect(x, y, bw * Math.max(0, e.hp / ENEMY_HP), bh);
   g.strokeStyle = "#FFFFFF"; g.lineWidth = 2; g.strokeRect(x, y, bw, bh);
+}
+// 看不到的敵人正在蓄能或準備開火：畫面邊緣出現紅色箭頭，指向它的方向
+function drawEdgeWarnings(now) {
+  if (Math.floor(now / 200) % 2 !== 0) return;
+  for (const e of S.enemies) {
+    if (e.dead || enemyVisible(e)) continue;
+    const pose = enemyPose(e, now);
+    if (pose !== "charge" && pose !== "aim") continue;
+    const right = enemyDx(e) > 0, x = right ? W - 40 : 40, y = H * 0.5;
+    g.fillStyle = "rgba(229,57,53,0.9)"; g.beginPath();
+    if (right) { g.moveTo(x + 30, y); g.lineTo(x - 10, y - 30); g.lineTo(x - 10, y + 30); }
+    else { g.moveTo(x - 30, y); g.lineTo(x + 10, y - 30); g.lineTo(x + 10, y + 30); }
+    g.fill();
+  }
 }
 function drawFrame(now) {
   g.clearRect(0, 0, W, H);
-  const pose = enemyPose(now);
-  if (pose && ENEMY_IMG[pose]) drawCentered(ENEMY_IMG[pose], W / 2, H * ENEMY_Y, H * ENEMY_SIZE);
-  drawEnemyBar();
+  if (S.enemy) {
+    for (const e of S.enemies) {
+      if (Math.abs(enemyDx(e)) > FOV / 2 + 15) continue;   // 完全看不到的不畫
+      const pose = enemyPose(e, now); if (!pose || !ENEMY_IMG[pose]) continue;
+      const cx = enemyScreenX(e);
+      drawCentered(ENEMY_IMG[pose], cx, H * ENEMY_Y, H * ENEMY_SIZE);
+      if (!e.dead) drawEnemyBar(e, cx);
+    }
+    drawEdgeWarnings(now);
+  }
   if (S.heal) {
     const left = HEAL_LIFE_MS - (now - S.heal.t0);
     const blink = left < 1500 && Math.floor(now / 150) % 2 === 0;
@@ -492,12 +558,14 @@ function enterRoom(code) {
 }
 function startPractice() {
   if (S.client) { S.client.end(true); S.client = null; }
-  S.offline = true; S.room = ""; S.nameMap = {}; S.hpMap = { [PRACTICE_ID]: MAX_HP };
+  S.offline = true; S.room = ""; S.nameMap = {}; S.hpMap = {};
   S.myHp = MAX_HP; S.gameOver = false; fireBtn.disabled = false; grenadeBtn.disabled = false;
-  S.enemy = ENEMY_IMG.idle ? { t0: performance.now(), lastFire: -1 } : null;
-  if (S.enemy) S.hpMap[PRACTICE_ID] = ENEMY_HP;
-  S.heal = null;
-  rebuildBars(); showMessage(S.enemy ? "小強試煉：機械蟑螂出現了" : "小強試煉：打練習靶");
+  S.enemy = !!ENEMY_IMG.idle;
+  if (!S.enemy) S.hpMap = { [PRACTICE_ID]: MAX_HP };
+  S.enemies = []; S.kills = 0; S.spawned = 0; S.heal = null; S.healNextAt = 0;
+  V.yaw0 = null; V.yaw = 0;
+  if (S.enemy) { const now = performance.now(); spawnEnemy(now, -20); spawnEnemy(now, 20); S.nextSpawnAt = now + ENEMY_SPAWN_MS; }
+  rebuildBars(); showMessage(S.enemy ? "小強試煉：左右轉動手機找機械小強" : "小強試煉：打練習靶");
 }
 
 // ---- 射擊、手雷、拍照（按鍵邏輯與 Android 相同） ----
@@ -519,14 +587,19 @@ function fire() {
   playShot(); S.shots++;
   throwSlipper();
   if (healHit()) { healPlayer(); return; }
-  if (S.enemy) { const d = enemyShotDamage(); if (d > 0) enemyHit(d); return; }
+  if (S.enemy) {
+    let best = null, bd = 0;
+    for (const e of S.enemies) { if (e.dead) continue; const d = enemyShotDamage(e); if (d > bd) { bd = d; best = e; } }
+    if (best) enemyHit(best, bd);
+    return;
+  }
   const d = shotDamage();
   if (d > 0) { S.hits++; applyEnemyDamage(d, "-" + d); }
 }
 function playShot() { burst(0.12, 3000, 0.6); }
 function playBoom() { burst(0.5, 400, 0.8); }
 function explode() {
-  if (S.enemy) { playBoom(); shake(); enemyHit(enemyGrenadeDamage()); return; }
+  if (S.enemy) { playBoom(); shake(); for (const e of S.enemies) if (!e.dead && enemyVisible(e)) enemyHit(e, enemyGrenadeDamage(e)); return; }
   const d = grenadeDamage();
   playBoom(); shake();
   if (d > 0) { S.hits++; applyEnemyDamage(d, "臭！\n-" + d); }
@@ -575,12 +648,13 @@ function restartGame() {
   for (const k in S.hpMap) S.hpMap[k] = MAX_HP;
   S.shots = 0; S.hits = 0; S.gameOver = false;
   fireBtn.disabled = false; grenadeBtn.disabled = false;
-  if (S.offline && ENEMY_IMG.idle) {   // 單機：重新生成機械蟑螂（舊的已倒下狀態一併清除）
-    S.enemy = { t0: performance.now(), lastFire: -1 };
-    S.hpMap[PRACTICE_ID] = ENEMY_HP; S.heal = null;
+  if (S.offline && S.enemy) {   // 單機：重新生成機械小強
+    S.enemies = []; S.kills = 0; S.spawned = 0; S.heal = null; S.healNextAt = 0;
+    V.yaw0 = null; V.yaw = 0;
+    const now = performance.now(); spawnEnemy(now, -20); spawnEnemy(now, 20); S.nextSpawnAt = now + ENEMY_SPAWN_MS;
     rebuildBars();
   }
-  updateBars(); sendState(); showMessage(S.enemy ? "重新開始：機械蟑螂再次出現" : "重新開始");
+  updateBars(); sendState(); showMessage(S.enemy ? "重新開始：左右轉動手機找機械小強" : "重新開始");
 }
 
 // 觸控
@@ -845,7 +919,7 @@ $("menuRestart").addEventListener("click", () => {
 });
 $("leave").addEventListener("click", leaveRoom);
 $("enter").addEventListener("click", () => start("room"));
-$("practice").addEventListener("click", () => start("practice"));
+$("practice").addEventListener("click", () => { requestGyro(); start("practice"); });
 rebuildBars();
 </script>
 </body>

@@ -71,6 +71,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
 <div id="menuPanel" class="panel" hidden><div class="card">
   <h2>選單</h2>
   <button id="fsBtn">全螢幕</button>
+  <button id="recBtn" class="sec">開始錄影</button>
   <button id="menuRestart" class="sec">重新開始</button>
   <button id="leave" class="sec">退出遊戲</button>
   <button id="menuClose" class="sec">關閉</button>
@@ -231,7 +232,8 @@ function burst(dur, freq, vol) {
   const src = a.createBufferSource(); src.buffer = buf;
   const f = a.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = freq;
   const gn = a.createGain(); gn.gain.value = vol;
-  src.connect(f).connect(gn).connect(a.destination); src.start();
+  src.connect(f).connect(gn); gn.connect(a.destination); if (recDest) gn.connect(recDest);
+  src.start();
 }
 
 // ---- 畫面效果 ----
@@ -556,8 +558,86 @@ async function start(mode) {
     busy = false;
   }
 }
+// ---- 錄影：合成畫面（影像、疊圖、血條、說明文字）與聲音（麥克風＋遊戲音效）----
+let rec = null, recCanvas = null, recCtx = null, recRAF = 0, recChunks = [], recDest = null, recMicStream = null, recMicSrc = null;
+function recDraw() {
+  const c = recCtx; if (!c) return;
+  c.clearRect(0, 0, W, H);
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (vw && vh) { const k = Math.max(W / vw, H / vh); c.drawImage(video, (W - vw * k) / 2, (H - vh * k) / 2, vw * k, vh * k); }
+  c.drawImage(cv, 0, 0, W, H);
+  const redA = parseFloat(getComputedStyle(flashEl).opacity) || 0;
+  if (redA > 0) { c.globalAlpha = redA; c.fillStyle = "#E53935"; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
+  // 血條
+  c.font = "14px 'Noto Sans TC', sans-serif"; c.textBaseline = "middle";
+  for (const row of barsEl.querySelectorAll(".row")) {
+    const lbl = row.querySelector(".lbl"), tr = row.querySelector(".track"), fill = row.querySelector(".fill");
+    if (!lbl || !tr || !fill) continue;
+    const lr = lbl.getBoundingClientRect(), trr = tr.getBoundingClientRect(), fr = fill.getBoundingClientRect();
+    const cy = trr.top + trr.height / 2;
+    c.fillStyle = "#E9FBFF"; c.fillText(lbl.textContent, lr.left, cy);
+    c.fillStyle = "rgba(68,68,68,.67)"; c.fillRect(trr.left, trr.top, trr.width, trr.height);
+    c.fillStyle = fill.classList.contains("me") ? "#43A047" : "#E53935";
+    c.fillRect(trr.left, trr.top, fr.width, trr.height);
+  }
+  // 說明文字
+  const mr = msgEl.getBoundingClientRect();
+  if (msgEl.textContent) { c.fillStyle = "#fff"; c.shadowColor = "#000"; c.shadowBlur = 4; c.textBaseline = "alphabetic"; c.fillText(msgEl.textContent, mr.left, mr.bottom - 4); c.shadowBlur = 0; }
+  // 傷害數字
+  const dOp = parseFloat(getComputedStyle(dmgEl).opacity) || 0;
+  if (dOp > 0 && dmgEl.textContent) {
+    c.globalAlpha = dOp; c.fillStyle = "#FFEB3B"; c.font = "bold 34px 'Noto Sans TC', sans-serif"; c.textAlign = "center";
+    dmgEl.textContent.split("\n").forEach((t, i) => c.fillText(t, W / 2, H * 0.38 + i * 40));
+    c.textAlign = "left"; c.globalAlpha = 1;
+  }
+}
+function recLoop() { if (!rec) return; recDraw(); recRAF = requestAnimationFrame(recLoop); }
+function updateRecLabel() { $("recBtn").textContent = rec ? "停止錄影" : "開始錄影"; }
+async function startRec() {
+  if (rec) return;
+  const a = audioCtx();
+  recDest = a.createMediaStreamDestination();
+  let micOk = true;
+  try {
+    recMicStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    recMicSrc = a.createMediaStreamSource(recMicStream); recMicSrc.connect(recDest);
+  } catch (e) { micOk = false; recMicStream = null; }
+  recCanvas = document.createElement("canvas"); recCanvas.width = W; recCanvas.height = H;
+  recCtx = recCanvas.getContext("2d");
+  const stream = new MediaStream([...recCanvas.captureStream(30).getVideoTracks(), ...recDest.stream.getAudioTracks()]);
+  const types = ["video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+  const mime = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  recChunks = [];
+  rec = new MediaRecorder(stream, mime ? { mimeType: mime } : {});
+  rec.ondataavailable = e => { if (e.data && e.data.size) recChunks.push(e.data); };
+  rec.onstop = () => {
+    const type = rec.mimeType || "video/webm";
+    const ext = type.includes("mp4") ? "mp4" : "webm";
+    const url = URL.createObjectURL(new Blob(recChunks, { type }));
+    const link = document.createElement("a");
+    link.href = url; link.download = "拖襪特攻隊_錄影_" + Date.now() + "." + ext; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    cleanupRec();
+    showMessage("錄影已存檔");
+  };
+  rec.start(1000);
+  recLoop(); updateRecLabel();
+  showMessage(micOk ? "錄影中（含麥克風）" : "錄影中（未取得麥克風，只錄遊戲音效）");
+}
+function stopRec() { if (rec && rec.state !== "inactive") rec.stop(); }
+function cleanupRec() {
+  cancelAnimationFrame(recRAF);
+  rec = null;
+  if (recMicStream) { recMicStream.getTracks().forEach(t => t.stop()); recMicStream = null; }
+  if (recMicSrc) { recMicSrc.disconnect(); recMicSrc = null; }
+  recDest = null; recCanvas = null; recCtx = null;
+  updateRecLabel();
+}
+$("recBtn").addEventListener("click", () => { $("menuPanel").hidden = true; if (rec) stopRec(); else startRec(); });
+
 // 選單：全螢幕、重新開始、離開房間
 function leaveRoom() {
+  if (rec) stopRec();
   sayBye();
   if (S.client) { S.client.end(true); S.client = null; }
   // 關閉鏡頭，下次進入時會重新開啟

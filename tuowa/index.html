@@ -521,15 +521,16 @@ function loadDetectorBg() {
     .catch(e => showMessage("偵測未啟動（" + e.message + "）：仍可射擊，但不會判定命中"))
     .finally(() => { detecting = false; });
 }
+// 橫向鎖定只在全螢幕後嘗試，不等待結果（部分手機不回應會卡住）
+function lockLandscape() {
+  try { screen.orientation.lock("landscape").catch(() => {}); } catch (e) { /* 不支援 */ }
+}
+document.addEventListener("fullscreenchange", () => { if (document.fullscreenElement) lockLandscape(); });
 async function start(mode) {
   if (busy || started) return;
-  // 全螢幕必須在點擊當下要求（瀏覽器限制），所以放在所有 await 之前
-  if (!document.fullscreenElement) {
-    try { await document.documentElement.requestFullscreen(); }
-    catch (e) { /* 不支援或被拒絕就照常進行，選單裡還可以再開 */ }
-    try { await screen.orientation.lock("landscape"); } catch (e) { /* 部分手機不允許鎖定方向 */ }
-  }
   busy = true; setBtns(false); audioCtx();
+  // 全螢幕必須在點擊當下要求，這裡不 await，避免流程停住
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
   try {
     if (!camReady) {
       statusEl.textContent = "開啟鏡頭…（若出現權限要求請按允許）";

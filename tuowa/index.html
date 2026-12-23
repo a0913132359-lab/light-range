@@ -117,7 +117,7 @@ const S = {
   gameOver: false, myHp: MAX_HP, grenadeStock: 1, grenadeReloadAt: 0,
   grenadeHeld: false, grenadeDown: false, photoDown: false, suppressPhoto: false,
   shots: 0, hits: 0, lastFire: 0, seen: {},
-  enemies: [], kills: 0, spawned: 0, bossSpawned: false, userPaused: false, nextSpawnAt: 0, healNextAt: 0
+  stage: 1, enemies: [], kills: 0, spawned: 0, bossSpawned: false, userPaused: false, nextSpawnAt: 0, healNextAt: 0
 };
 
 // ---- 圖片與偵測模型 ----
@@ -143,7 +143,9 @@ const ENEMY_CYCLE = [["aim", 400], ["charge", 1000], ["fire", 200], ["idle", 160
 const ENEMY_ENTER_MS = ENEMY_ENTRANCE.reduce((a, [, ms]) => a + ms, 0);
 const CYCLE_MS = ENEMY_CYCLE.reduce((a, [, ms]) => a + ms, 0);
 const FOV = 70;                                          // 畫面水平可見角度（度），目前為假設值，手機實測後可調
-const ENEMY_MAX_ON = 3, ENEMY_SPAWN_MS = 5000, KILLS_TO_WIN = 5;   // 一局共 5 隻，同時最多 3 隻
+const ENEMY_MAX_ON = 3, ENEMY_SPAWN_MS = 5000;          // 同時最多 3 隻，每 5 秒最多生成一隻
+const MAX_STAGE = 10;                                    // 上限 10 關，全破即通關（暫定）
+const killsNeeded = () => 5 + (S.stage - 1);             // 第 1 關 5 隻，之後每關多 1 隻（暫定）
 const DEAD_LINGER_MS = 1600;
 const V = { yaw: 0, yaw0: null, pitch: 0, listening: false };   // 視角（度）；yaw 變大 = 往右看，pitch 變大 = 往上看
 const PITCH_MAX = 25;                                    // 電腦鍵盤測試用的上下範圍
@@ -195,11 +197,11 @@ function enemyPose(e, now) {
 // 每隻敵人各自循環；開火那一刻，只有視角內的敵人會攻擊到你（閃避）
 function enemyTick(now) {
   if (!S.enemy || S.gameOver) return;
-  if (S.spawned < KILLS_TO_WIN && S.enemies.filter(e => !e.dead).length < ENEMY_MAX_ON && now >= S.nextSpawnAt) {
+  if (S.spawned < killsNeeded() && S.enemies.filter(e => !e.dead).length < ENEMY_MAX_ON && now >= S.nextSpawnAt) {
     spawnEnemy(now); S.nextSpawnAt = now + ENEMY_SPAWN_MS;
   }
   S.enemies = S.enemies.filter(e => !e.dead || now - e.deadAt < DEAD_LINGER_MS);
-  if (S.kills >= KILLS_TO_WIN && !S.bossSpawned) spawnBoss(now);   // 小強全部擊倒後，boss 登場
+  if (S.kills >= killsNeeded() && !S.bossSpawned) spawnBoss(now);   // 小強全部擊倒後，boss 登場
   for (const e of S.enemies) {
     if (e.dead) continue;
     const t = now - e.t0;
@@ -233,11 +235,22 @@ function enemyHit(e, d) {
   e.hp = Math.max(0, e.hp - d); showDamage("-" + d); updateBars();
   if (e.hp === 0) {
     e.dead = true; e.deadAt = clock();
-    if (e.boss) { endGame("通關！擊倒機械小強boss"); return; }
+    if (e.boss) {
+      if (S.stage >= MAX_STAGE) endGame("全破！通過全部 " + MAX_STAGE + " 關");
+      else nextStage();
+      return;
+    }
     S.kills++;
-    if (S.kills < KILLS_TO_WIN) showMessage("擊倒一隻！還剩 " + (KILLS_TO_WIN - S.kills) + " 隻");
+    if (S.kills < killsNeeded()) showMessage("擊倒一隻！還剩 " + (killsNeeded() - S.kills) + " 隻");
     else showMessage("小強全部擊倒！boss 即將登場");
   } else e.hitAt = clock();
+}
+// 進入下一關：小強與 boss 重新計算，血條與血量保留（與前一關相同）
+function nextStage() {
+  S.stage++; S.kills = 0; S.spawned = 0; S.bossSpawned = false;
+  S.enemies = S.enemies.filter(e => !e.dead);
+  const now = clock(); S.nextSpawnAt = now + 2000;
+  showMessage("第 " + S.stage + " 關開始！還要擊倒 " + killsNeeded() + " 隻");
 }
 function enemyAttack(dmg) {
   if (S.gameOver || S.myHp <= 0) return;
@@ -636,7 +649,7 @@ function startPractice() {
   S.myHp = MAX_HP; S.gameOver = false; fireBtn.disabled = false; grenadeBtn.disabled = false;
   S.enemy = !!ENEMY_IMG.idle;
   if (!S.enemy) S.hpMap = { [PRACTICE_ID]: MAX_HP };
-  S.enemies = []; S.kills = 0; S.spawned = 0; S.bossSpawned = false; S.heal = null; S.healNextAt = 0;
+  S.stage = 1; S.enemies = []; S.kills = 0; S.spawned = 0; S.bossSpawned = false; S.heal = null; S.healNextAt = 0;
   V.yaw0 = null; V.yaw = 0; V.pitch = 0;
   if (S.enemy) { const now = clock(); spawnEnemy(now, -20, 0.5); spawnEnemy(now, 20, 0.65); S.nextSpawnAt = now + ENEMY_SPAWN_MS; }
   rebuildBars(); showMessage(S.enemy ? "小強試煉：左右轉動手機找機械小強" : "小強試煉：打練習靶");
@@ -723,7 +736,7 @@ function restartGame() {
   S.shots = 0; S.hits = 0; S.gameOver = false;
   fireBtn.disabled = false; grenadeBtn.disabled = false;
   if (S.offline && S.enemy) {   // 單機：重新生成機械小強
-    S.enemies = []; S.kills = 0; S.spawned = 0; S.bossSpawned = false; S.heal = null; S.healNextAt = 0;
+    S.stage = 1; S.enemies = []; S.kills = 0; S.spawned = 0; S.bossSpawned = false; S.heal = null; S.healNextAt = 0;
     V.yaw0 = null; V.yaw = 0; V.pitch = 0;
     const now = clock(); spawnEnemy(now, -20, 0.5); spawnEnemy(now, 20, 0.65); S.nextSpawnAt = now + ENEMY_SPAWN_MS;
     rebuildBars();

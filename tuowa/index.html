@@ -494,6 +494,7 @@ function frame(now) {
 }
 
 let camReady = false, loopRunning = false, busy = false, detecting = false;
+const bgm = new Audio("assets/bgm.wav"); bgm.loop = true;   // 背景音樂（與 Android 版相同）
 const IN_APP = /Line\/|FBAN|FBAV|Instagram|MicroMessenger|Messenger/i.test(navigator.userAgent);
 if (IN_APP) $("inapp").hidden = false;
 $("copyUrl").addEventListener("click", () => {
@@ -542,6 +543,7 @@ async function start(mode) {
     }
     started = true;
     startEl.style.display = "none";
+    bgm.play().catch(() => { /* 瀏覽器阻擋時會在下次點擊後播放 */ });
     if (mode === "room") enterRoom(($("room").value || "").trim() || "0000");
     else startPractice();
     if (!loopRunning) { loopRunning = true; requestAnimationFrame(frame); }
@@ -591,6 +593,7 @@ function recLoop() { if (!rec) return; recDraw(); recRAF = requestAnimationFrame
 function updateRecLabel() { const b = $("recBtn"); b.textContent = rec ? "停止" : "錄影"; b.classList.toggle("on", !!rec); }
 async function startRec() {
   if (rec) return;
+  bgm.volume = 0.03;   // 錄影時音樂調小（與 Android 版相同）
   const a = audioCtx();
   recDest = a.createMediaStreamDestination();
   let micOk = true;
@@ -623,6 +626,7 @@ async function startRec() {
 function stopRec() { if (rec && rec.state !== "inactive") rec.stop(); }
 function cleanupRec() {
   cancelAnimationFrame(recRAF);
+  bgm.volume = 1;
   rec = null;
   if (recMicStream) { recMicStream.getTracks().forEach(t => t.stop()); recMicStream = null; }
   if (recMicSrc) { recMicSrc.disconnect(); recMicSrc = null; }
@@ -637,6 +641,7 @@ function leaveRoom() {
   sayBye();
   if (S.client) { S.client.end(true); S.client = null; }
   // 關閉鏡頭，下次進入時會重新開啟
+  bgm.pause();
   if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
   camReady = false; video.style.transform = "";
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});

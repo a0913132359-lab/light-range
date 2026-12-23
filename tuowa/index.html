@@ -140,10 +140,11 @@ const ENEMY_CYCLE = [["aim", 400], ["charge", 1000], ["fire", 200], ["idle", 160
 const ENEMY_ENTER_MS = ENEMY_ENTRANCE.reduce((a, [, ms]) => a + ms, 0);
 const CYCLE_MS = ENEMY_CYCLE.reduce((a, [, ms]) => a + ms, 0);
 const FOV = 70;                                          // 畫面水平可見角度（度），目前為假設值，手機實測後可調
-const ENEMY_MAX_ON = 5, ENEMY_SPAWN_MS = 5000, KILLS_TO_WIN = 8;   // 同時最多 5 隻；擊倒 8 隻通關（暫定）
+const ENEMY_MAX_ON = 3, ENEMY_SPAWN_MS = 5000, KILLS_TO_WIN = 5;   // 一局共 5 隻，同時最多 3 隻
 const DEAD_LINGER_MS = 1600;
-const V = { yaw: 0, yaw0: null, pitch: 0, pitch0: null, listening: false };   // 視角（度）；yaw 變大 = 往右看，pitch 變大 = 往上看
-const PITCH_MAX = 25;
+const V = { yaw: 0, yaw0: null, pitch: 0, listening: false };   // 視角（度）；yaw 變大 = 往右看，pitch 變大 = 往上看
+const PITCH_MAX = 25;                                    // 電腦鍵盤測試用的上下範圍
+const SMOOTH = 0.4, UPRIGHT_HINT_DEG = 30;               // 平滑係數；偏離水平超過此角度就提示舉直
 const APPROACH_MS = 20000, FAR_SCALE = 0.45, NEAR_SCALE = 1.15;   // 小強由遠處慢慢逼近
 const nearness = e => (e.scale - FAR_SCALE) / (NEAR_SCALE - FAR_SCALE);
 const pitchPx = () => V.pitch * (W / FOV);               // 抬高手機，畫面中的物體往下移
@@ -243,17 +244,22 @@ function flashBlue() {
 // 陀螺儀：手機轉向時更新視角；電腦測試可用左右方向鍵
 function onOrient(ev) {
   if (ev.alpha == null || ev.beta == null || ev.gamma == null) return;
-  V.seen = true;
+  const first = !V.seen; V.seen = true;
   const r = Math.PI / 180, a = ev.alpha * r, b = ev.beta * r, c = ev.gamma * r;
   // 後鏡頭朝向（世界座標）：直接用角度在手機橫拿時會跳 180 度，改算鏡頭實際指向
   const fx = -(Math.cos(a) * Math.sin(c) + Math.sin(a) * Math.sin(b) * Math.cos(c));
   const fy = -(Math.sin(a) * Math.sin(c) - Math.cos(a) * Math.sin(b) * Math.cos(c));
   const fz = -(Math.cos(b) * Math.cos(c));
-  if (Math.abs(fz) > 0.95) return;                       // 幾乎朝天或朝地時方向不可靠
-  const heading = Math.atan2(fx, fy) / r, elev = Math.asin(Math.max(-1, Math.min(1, fz))) / r;
-  if (V.yaw0 === null) { V.yaw0 = heading; V.pitch0 = elev; }
-  V.yaw = wrapDeg(heading - V.yaw0);
-  V.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, elev - V.pitch0));
+  // 上下以地平線為準（手機舉直 = 0），不用進場時的角度，小強固定在眼前高度的 360 度環景
+  const elev = Math.asin(Math.max(-1, Math.min(1, fz))) / r;
+  V.pitch = first ? elev : V.pitch + (elev - V.pitch) * SMOOTH;
+  if (Math.abs(fz) > 0.9) return;                        // 幾乎朝天或朝地時，左右方向不可靠
+  const heading = Math.atan2(fx, fy) / r;
+  if (V.yaw0 === null) {
+    if (Math.abs(elev) > 45) return;                     // 舉起手機後才決定正前方
+    V.yaw0 = heading; V.yaw = 0; return;
+  }
+  V.yaw = wrapDeg(V.yaw + wrapDeg(heading - V.yaw0 - V.yaw) * SMOOTH);   // 略為平滑，減少抖動
 }
 function requestGyro() {
   const DOE = window.DeviceOrientationEvent;
@@ -338,7 +344,7 @@ function drawCentered(img, cx, cy, h) {
   g.drawImage(img, cx - w / 2, cy - h / 2, w, h);
 }
 // ---- 回血道具（羊乳瓶）：隨機出現，射中即補血，過一段時間消失 ----
-const HEAL_AMT = 300, HEAL_FIRST_MS = 6000, HEAL_EVERY_MS = 10000, HEAL_LIFE_MS = 8000;
+const HEAL_AMT = 500, HEAL_FIRST_MS = 6000, HEAL_EVERY_MS = 10000, HEAL_LIFE_MS = 8000;
 function healTick(now) {
   if (!S.enemy || S.gameOver || !ENEMY_IMG.heal || !S.enemies.some(e => !e.dead)) { S.heal = null; return; }
   if (S.heal) {
@@ -421,6 +427,11 @@ function drawFrame(animNow) {
       if (!e.dead) drawEnemyBar(e, cx);
     }
     drawEdgeWarnings(now);
+    if (!S.gameOver && Math.abs(V.pitch) > UPRIGHT_HINT_DEG) {
+      g.font = "bold 22px 'Noto Sans TC', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillStyle = "rgba(0,0,0,0.6)"; g.fillRect(W / 2 - 130, H * 0.68 - 22, 260, 44);
+      g.fillStyle = "#FFFFFF"; g.fillText("請把手機舉直", W / 2, H * 0.68); g.textAlign = "left";
+    }
   }
   if (S.heal) {
     const left = HEAL_LIFE_MS - (now - S.heal.t0);
@@ -611,7 +622,7 @@ function startPractice() {
   S.enemy = !!ENEMY_IMG.idle;
   if (!S.enemy) S.hpMap = { [PRACTICE_ID]: MAX_HP };
   S.enemies = []; S.kills = 0; S.spawned = 0; S.heal = null; S.healNextAt = 0;
-  V.yaw0 = null; V.yaw = 0; V.pitch0 = null; V.pitch = 0;
+  V.yaw0 = null; V.yaw = 0; V.pitch = 0;
   if (S.enemy) { const now = clock(); spawnEnemy(now, -20, 0.5); spawnEnemy(now, 20, 0.65); S.nextSpawnAt = now + ENEMY_SPAWN_MS; }
   rebuildBars(); showMessage(S.enemy ? "小強試煉：左右轉動手機找機械小強" : "小強試煉：打練習靶");
 }
@@ -698,7 +709,7 @@ function restartGame() {
   fireBtn.disabled = false; grenadeBtn.disabled = false;
   if (S.offline && S.enemy) {   // 單機：重新生成機械小強
     S.enemies = []; S.kills = 0; S.spawned = 0; S.heal = null; S.healNextAt = 0;
-    V.yaw0 = null; V.yaw = 0; V.pitch0 = null; V.pitch = 0;
+    V.yaw0 = null; V.yaw = 0; V.pitch = 0;
     const now = clock(); spawnEnemy(now, -20, 0.5); spawnEnemy(now, 20, 0.65); S.nextSpawnAt = now + ENEMY_SPAWN_MS;
     rebuildBars();
   }

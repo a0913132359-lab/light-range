@@ -137,7 +137,7 @@ const ENEMY_CYCLE = [["aim", 400], ["charge", 1000], ["fire", 200], ["idle", 160
 const ENEMY_ENTER_MS = ENEMY_ENTRANCE.reduce((a, [, ms]) => a + ms, 0);
 const CYCLE_MS = ENEMY_CYCLE.reduce((a, [, ms]) => a + ms, 0);
 const FOV = 70;                                          // 畫面水平可見角度（度），目前為假設值，手機實測後可調
-const ENEMY_MAX_ON = 3, ENEMY_SPAWN_MS = 7000, KILLS_TO_WIN = 5;   // 同時最多 3 隻；擊倒 5 隻通關（暫定）
+const ENEMY_MAX_ON = 5, ENEMY_SPAWN_MS = 5000, KILLS_TO_WIN = 8;   // 同時最多 5 隻；擊倒 8 隻通關（暫定）
 const DEAD_LINGER_MS = 1600;
 const V = { yaw: 0, yaw0: null, listening: false };      // 視角（度）；yaw 變大 = 往右看
 const wrapDeg = d => ((d + 540) % 360) - 180;

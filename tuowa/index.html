@@ -522,6 +522,12 @@ function lockLandscape() {
   try { screen.orientation.lock("landscape").catch(() => {}); } catch (e) { /* 不支援 */ }
 }
 document.addEventListener("fullscreenchange", () => { if (document.fullscreenElement) lockLandscape(); });
+// 鏡頭只向瀏覽器要求一次；失敗時清掉，下次點擊可重新要求
+let camPromise = null;
+function ensureCamera() {
+  if (!camPromise) camPromise = startCamera().then(() => { camReady = true; }, e => { camPromise = null; throw e; });
+  return camPromise;
+}
 async function start(mode) {
   if (busy || started) return;
   busy = true; setBtns(false); audioCtx();
@@ -529,14 +535,19 @@ async function start(mode) {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
   try {
     if (!camReady) {
-      statusEl.textContent = "開啟鏡頭…（若出現權限要求請按允許）";
-      try { await withTimeout(startCamera(), 20000, "逾時"); camReady = true; }
+      statusEl.textContent = "開啟鏡頭…";
+      // 3 秒仍未啟動：放開按鈕提示，但鏡頭請求在背景繼續，再按一次就會等同一個請求
+      const hint = setTimeout(() => {
+        if (camReady || started) return;
+        busy = false; setBtns(true);
+        statusEl.textContent = "鏡頭啟動較慢，請再按一次進入（鏡頭仍在啟動中）";
+      }, 3000);
+      try { await ensureCamera(); }
       catch (e) {
-        statusEl.textContent = (e.message === "逾時"
-          ? "鏡頭開啟逾時：請確認已允許相機權限，並關閉其他開著遊戲的分頁"
-          : camErrText(e)) + (IN_APP ? "（你在 App 內建瀏覽器中，請改用 Chrome 或 Safari 開啟）" : "");
+        statusEl.textContent = camErrText(e) + (IN_APP ? "（你在 App 內建瀏覽器中，請改用 Chrome 或 Safari 開啟）" : "");
         setBtns(true); return;
-      }
+      } finally { clearTimeout(hint); }
+      if (started) return; // 另一次點擊已先進入
     }
     started = true;
     startEl.style.display = "none";

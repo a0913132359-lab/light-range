@@ -697,6 +697,12 @@ function grenadeReady() {
   if (S.grenadeStock === 0 && performance.now() >= S.grenadeReloadAt) S.grenadeStock = 1;
   return S.grenadeStock > 0;
 }
+// 手雷按鈕顯示狀態：冷卻中顯示剩餘秒數，可以丟時顯示「按住」；只在變動時才寫入
+let grenadeLabel = "";
+function updateGrenadeLabel() {
+  const label = grenadeReady() ? "手雷<br>按住" : "手雷<br>冷卻 " + cooldownLeft() + " 秒";
+  if (label !== grenadeLabel) { grenadeLabel = label; grenadeBtn.innerHTML = label; }
+}
 function cooldownLeft() { return Math.max(0, Math.ceil((S.grenadeReloadAt - performance.now()) / 1000)); }
 function grenadePress() {
   if (S.gameOver || S.grenadeHeld) return;
@@ -814,6 +820,7 @@ function frame(now) {
   pauseTick(now); tickAnims(now);
   if (!S.enemy) detectTick(now);              // 小強試煉不需要真人偵測，省下主執行緒的運算
   if (!pausedAt) { enemyTick(clock()); healTick(clock()); }
+  if (S.enemy || started) updateGrenadeLabel();
   const showAgain = started && S.offline && S.gameOver;
   if (againEl.hidden === showAgain) againEl.hidden = !showAgain;   // 只在狀態改變時才寫 DOM
   drawFrame(now);

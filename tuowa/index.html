@@ -311,7 +311,14 @@ function drawFrame(now) {
   if (S.heal) {
     const left = HEAL_LIFE_MS - (now - S.heal.t0);
     const blink = left < 1500 && Math.floor(now / 150) % 2 === 0;
-    if (!blink) drawCentered(ENEMY_IMG.heal, S.heal.x, S.heal.y, H * 0.22);
+    if (!blink) {
+      // 外圍圓圈與底色，讓玩家一眼看出是回血道具
+      const r = H * 0.16;
+      g.beginPath(); g.arc(S.heal.x, S.heal.y, r, 0, Math.PI * 2);
+      g.fillStyle = "rgba(255,213,79,0.45)"; g.fill();
+      g.lineWidth = 4; g.strokeStyle = "#FFD54F"; g.stroke();
+      drawCentered(ENEMY_IMG.heal, S.heal.x, S.heal.y, H * 0.22);
+    }
   }
   if (A.slipHold) { const r = slipHoldRect(); g.drawImage(IMG.slipHold, r.x, r.y, r.w, r.h); }
   if (A.holdSock) { const r = sockHoldRect(); g.drawImage(IMG.sockHold, r.x, r.y, r.w, r.h); }

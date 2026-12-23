@@ -66,7 +66,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
   </div>
   <input id="room" inputmode="numeric" placeholder="輸入房號" value="0000">
   <button id="enter">進入房間</button>
-  <button id="practice" class="sec">單機練習</button>
+  <button id="practice" class="sec">小強試煉</button>
   <p id="status"></p>
 </div></div>
 
@@ -497,7 +497,7 @@ function startPractice() {
   S.enemy = ENEMY_IMG.idle ? { t0: performance.now(), lastFire: -1 } : null;
   if (S.enemy) S.hpMap[PRACTICE_ID] = ENEMY_HP;
   S.heal = null;
-  rebuildBars(); showMessage(S.enemy ? "單機練習：機械蟑螂出現了" : "單機練習：打練習靶");
+  rebuildBars(); showMessage(S.enemy ? "小強試煉：機械蟑螂出現了" : "小強試煉：打練習靶");
 }
 
 // ---- 射擊、手雷、拍照（按鍵邏輯與 Android 相同） ----

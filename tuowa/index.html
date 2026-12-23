@@ -989,7 +989,7 @@ function leaveRoom() {
   // 關閉鏡頭，下次進入時會重新開啟
   bgm.pause();
   if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
-  camReady = false; video.style.transform = "";
+  camReady = false; camPromise = null; video.style.transform = "";   // 清掉舊的鏡頭結果，下次進入時會重新開鏡頭
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   S.offline = true; started = false; S.hpMap = {}; S.nameMap = {}; S.seen = {};
   S.gameOver = false; fireBtn.disabled = false; grenadeBtn.disabled = false;

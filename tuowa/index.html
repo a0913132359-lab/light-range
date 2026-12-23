@@ -71,6 +71,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Micr
   <button id="enter">進入房間</button>
   <button id="practice" class="sec">小強試煉</button>
   <p id="status"></p>
+  <p id="verLabel" style="opacity:.6;font-size:12px;margin:6px 0 0"></p>
 </div></div>
 
 <button id="menu" class="btn">選單</button>
@@ -828,6 +829,21 @@ function frame(now) {
 }
 
 const againEl = $("again");
+// ---- 自動更新：若手機上的是舊版，比對伺服器的版本號後重新載入最新版 ----
+const APP_VERSION = "2026-12-23-1532";
+$("verLabel").textContent = "版本 " + APP_VERSION;
+(async () => {
+  try {
+    const r = await fetch("version.txt", { cache: "no-store" });
+    if (!r.ok) return;
+    const latest = (await r.text()).trim();
+    const tried = sessionStorage.getItem("tuowaTried");
+    if (latest && latest !== APP_VERSION && tried !== latest) {
+      sessionStorage.setItem("tuowaTried", latest);   // 只重新載入一次，避免無限重載
+      location.replace(location.pathname + "?v=" + encodeURIComponent(latest));
+    }
+  } catch (e) { /* 離線或讀取失敗時維持目前版本 */ }
+})();
 let camReady = false, loopRunning = false, busy = false, detecting = false;
 const bgm = new Audio("assets/bgm.wav"); bgm.loop = true;   // 背景音樂（與 Android 版相同）
 const IN_APP = /Line\/|FBAN|FBAV|Instagram|MicroMessenger|Messenger/i.test(navigator.userAgent);

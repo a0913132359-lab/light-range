@@ -102,7 +102,7 @@ const fireBtn = $("fire"), grenadeBtn = $("grenade"), photoBtn = $("photo");
 const startEl = $("start"), statusEl = $("status");
 let W = 0, H = 0, DPR = 1;
 function resize() {
-  DPR = devicePixelRatio || 1; W = innerWidth; H = innerHeight;
+  DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;   // 上限 2 倍，避免高階手機畫布過大而卡頓
   cv.width = W * DPR; cv.height = H * DPR; g.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 addEventListener("resize", resize); resize();
@@ -813,13 +813,16 @@ function pauseTick(now) {
   else if (!hold && pausedAt) { pausedMs += now - pausedAt; pausedAt = 0; }
 }
 function frame(now) {
-  pauseTick(now); tickAnims(now); detectTick(now);
+  pauseTick(now); tickAnims(now);
+  if (!S.enemy) detectTick(now);              // 小強試煉不需要真人偵測，省下主執行緒的運算
   if (!pausedAt) { enemyTick(clock()); healTick(clock()); }
-  $("again").hidden = !(started && S.offline && S.gameOver);
+  const showAgain = started && S.offline && S.gameOver;
+  if (againEl.hidden === showAgain) againEl.hidden = !showAgain;   // 只在狀態改變時才寫 DOM
   drawFrame(now);
   requestAnimationFrame(frame);
 }
 
+const againEl = $("again");
 let camReady = false, loopRunning = false, busy = false, detecting = false;
 const bgm = new Audio("assets/bgm.wav"); bgm.loop = true;   // 背景音樂（與 Android 版相同）
 const IN_APP = /Line\/|FBAN|FBAV|Instagram|MicroMessenger|Messenger/i.test(navigator.userAgent);
@@ -885,7 +888,7 @@ async function start(mode) {
     if (mode === "room") enterRoom(($("room").value || "").trim() || "0000");
     else startPractice();
     if (!loopRunning) { loopRunning = true; requestAnimationFrame(frame); }
-    loadDetectorBg();
+    if (mode === "room") loadDetectorBg();   // 小強試煉不載入 7MB 的偵測模型
   } catch (e) {
     started = false; startEl.style.display = "flex";
     statusEl.textContent = "進入失敗：" + (e.message || e);

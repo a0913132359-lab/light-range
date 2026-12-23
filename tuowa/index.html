@@ -142,7 +142,6 @@ const ENEMY_ENTER_MS = ENEMY_ENTRANCE.reduce((a, [, ms]) => a + ms, 0);
 const CYCLE_MS = ENEMY_CYCLE.reduce((a, [, ms]) => a + ms, 0);
 const FOV = 70;                                          // 畫面水平可見角度（度），目前為假設值，手機實測後可調
 const ENEMY_MAX_ON = 3, ENEMY_SPAWN_MS = 5000;          // 同時最多 3 隻，每 5 秒最多生成一隻
-const STUN_MS = 3000;                                    // 被打中後，小強暫停攻擊的時間（暫定 3 秒）
 const MAX_STAGE = 10;                                    // 上限 10 關，全破即通關（暫定）
 const killsNeeded = () => 5 + (S.stage - 1);             // 第 1 關 5 隻，之後每關多 1 隻（暫定）
 const DEAD_LINGER_MS = 1600;
@@ -217,7 +216,6 @@ function enemyTick(now) {
     if (pose === "charge" && e.lastCharge !== cycle) { e.lastCharge = cycle; playEnemyCharge(); }
     if (pose === "fire" && cycle !== e.lastFire) {
       e.lastFire = cycle; playEnemyFire();
-      if (clock() < e.stunUntil) continue;                  // 剛被打中，這次不攻擊
       if (enemyVisible(e)) enemyAttack(e.boss ? BOSS_DMG : ENEMY_DMG); else showMessage("閃開了！");
     }
   }
@@ -249,7 +247,7 @@ function enemyHit(e, d) {
     S.kills++;
     if (S.kills < killsNeeded()) showMessage("擊倒一隻！還剩 " + (killsNeeded() - S.kills) + " 隻");
     else showMessage("小強全部擊倒！boss 即將登場");
-  } else { e.hitAt = clock(); e.stunUntil = clock() + STUN_MS; showMessage("打中了！它暫時不能攻擊"); }
+  } else e.hitAt = clock();
 }
 // 進入下一關：小強與 boss 重新計算，血條與血量保留（與前一關相同）
 function nextStage() {

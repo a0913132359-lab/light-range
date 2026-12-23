@@ -158,10 +158,10 @@ function enemyBox(e) {
 }
 function randomFarYaw() {
   for (let i = 0; i < 30; i++) {
-    const y = wrapDeg(V.yaw + (Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 110));
-    if (S.enemies.every(e => e.dead || Math.abs(wrapDeg(e.yaw - y)) > 35)) return y;
+    const y = wrapDeg(V.yaw + 50 + Math.random() * 260);   // 視角外的任何方向（360 度）
+    if (S.enemies.every(e => e.dead || Math.abs(wrapDeg(e.yaw - y)) > 40)) return y;
   }
-  return wrapDeg(V.yaw + 150);
+  return wrapDeg(V.yaw + 180);
 }
 function spawnEnemy(now, yaw, scale) {
   S.enemies.push({ yaw: yaw ?? randomFarYaw(), scale: scale ?? (0.55 + Math.random() * 0.45), t0: now, lastCharge: -1, lastFire: -1, hp: ENEMY_HP, hitAt: 0, dead: false, deadAt: 0 });
@@ -365,8 +365,26 @@ function drawEdgeWarnings(now) {
     g.fill();
   }
 }
+// 雷達：360 度總覽，上方為目前視角，所有活著的小強都會顯示位置
+function drawRadar() {
+  const cx = W / 2, cy = H * 0.12, r = H * 0.065;
+  g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2);
+  g.fillStyle = "rgba(0,0,0,0.45)"; g.fill();
+  g.lineWidth = 2; g.strokeStyle = "rgba(255,255,255,0.6)"; g.stroke();
+  for (const e of S.enemies) {
+    if (e.dead) continue;
+    const a = enemyDx(e) * Math.PI / 180;
+    const x = cx + Math.sin(a) * (r - 8), y = cy - Math.cos(a) * (r - 8);
+    g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2);
+    g.fillStyle = "#E53935"; g.fill();
+  }
+  // 視角方向標記（上方）
+  g.beginPath(); g.moveTo(cx, cy - r - 2); g.lineTo(cx - 7, cy - r - 12); g.lineTo(cx + 7, cy - r - 12); g.closePath();
+  g.fillStyle = "#FFFFFF"; g.fill();
+}
 function drawFrame(now) {
   g.clearRect(0, 0, W, H);
+  if (S.enemy) drawRadar();
   if (S.enemy) {
     for (const e of S.enemies) {
       if (Math.abs(enemyDx(e)) > FOV / 2 + 15) continue;   // 完全看不到的不畫

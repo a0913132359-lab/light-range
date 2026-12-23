@@ -537,12 +537,12 @@ async function start(mode) {
   try {
     if (!camReady) {
       statusEl.textContent = "開啟鏡頭…";
-      // 20 秒仍未啟動：放開按鈕提示，但鏡頭請求在背景繼續，再按一次就會等同一個請求
+      // 10 秒仍未啟動：放開按鈕提示，但鏡頭請求在背景繼續，再按一次就會等同一個請求
       const hint = setTimeout(() => {
         if (camReady || started) return;
         busy = false; setBtns(true);
         statusEl.textContent = "鏡頭啟動較慢，請再按一次進入（鏡頭仍在啟動中）";
-      }, 20000);
+      }, 10000);
       try { await ensureCamera(); }
       catch (e) {
         statusEl.textContent = camErrText(e) + (IN_APP ? "（你在 App 內建瀏覽器中，請改用 Chrome 或 Safari 開啟）" : "");

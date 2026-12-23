@@ -129,7 +129,8 @@ async function loadDetector() {
 }
 async function startCamera() {
   const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
-  video.srcObject = st; await video.play();
+  // 不等待 play()：部分手機的 play() 會一直不回應，鏡頭其實已開啟；畫面會自動播放（autoplay + muted + playsinline）
+  video.srcObject = st; video.play().catch(() => {});
 }
 
 // 偵測框從影片像素換算成螢幕座標（影片以 cover 方式填滿螢幕）

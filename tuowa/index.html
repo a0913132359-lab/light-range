@@ -181,7 +181,13 @@ function randomFarYaw() {
 }
 function spawnBoss(now) {
   S.enemies.push({ boss: true, yaw: 0, scale: BOSS_SCALE, s0: BOSS_SCALE, t0: now, lastCharge: -1, lastFire: -1, hp: BOSS_HP, maxHp: BOSS_HP, hitAt: 0, dead: false, deadAt: 0 });
-  S.bossSpawned = true; showMessage("機械小強boss 出現了！");
+  S.bossSpawned = true;
+  // 第 N 關的 boss 旁邊多 N−1 隻小強（不計入擊倒數，boss 倒下後一併清除）
+  for (let i = 0; i < S.stage - 1; i++) {
+    const side = (i % 2 ? -1 : 1) * (28 + Math.floor(i / 2) * 22);
+    spawnEnemy(now, wrapDeg(side), 0.7);
+  }
+  showMessage("機械小強boss 出現了！" + (S.stage > 1 ? "旁邊還有 " + (S.stage - 1) + " 隻小強" : ""));
 }
 function spawnEnemy(now, yaw, scale) {
   const s0 = scale ?? (FAR_SCALE + Math.random() * 0.2);
@@ -250,7 +256,7 @@ function enemyHit(e, d) {
 // 進入下一關：小強與 boss 重新計算，血條與血量保留（與前一關相同）
 function nextStage() {
   S.stage++; S.kills = 0; S.spawned = 0; S.bossSpawned = false;
-  S.enemies = S.enemies.filter(e => !e.dead);
+  S.enemies = [];   // 上一關的 boss 與旁邊的小強全部清除
   const now = clock(); S.nextSpawnAt = now + 2000;
   showMessage("第 " + S.stage + " 關開始！還要擊倒 " + killsNeeded() + " 隻");
 }
